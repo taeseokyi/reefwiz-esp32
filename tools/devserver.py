@@ -491,6 +491,23 @@ class Handler(BaseHTTPRequestHandler):
             cur = _read(os.path.join(DATA, "doser_config.json"), {}) or {}
             return self._json({"target_dkh": cur.get("target_dkh", 7.2),
                                "auto_apply": bool(cur.get("auto_apply", _cfg.AUTO_APPLY)),
+                               "tank_l": cur.get("tank_l", _cfg.TANK_L),
+                               "stock_dkh_500ml": cur.get("stock_dkh_500ml", _cfg.STOCK_DKH_500ML),
+                               "approach_days": cur.get("approach_days", int(_cfg.APPROACH_DAYS)),
+                               "limits": dict((k, [lo, hi]) for k, lo, hi, _d
+                                              in _cfg.DOSER_NUM_SETTINGS),
+                               "sens": cur.get("stock_dkh_500ml", _cfg.STOCK_DKH_500ML) / 500.0
+                                       / cur.get("tank_l", _cfg.TANK_L),
+                               "dilution_div": cur.get("dilution_div", 2),
+                               "dilution_choices": list(_cfg.DILUTION_CHOICES),
+                               "ml_min": 3.0 / cur.get("dilution_div", 2),
+                               "ml_max": 36.0 / cur.get("dilution_div", 2),
+                               "step_up_pct": cur.get("step_up_pct",
+                                                      int(round(_cfg.STEP_MAX_FRAC * 100))),
+                               "step_up_choices": list(_cfg.STEP_UP_CHOICES),
+                               "step_down_pct": cur.get("step_down_pct",
+                                                        int(round(_cfg.STEP_DOWN_MAX_FRAC * 100))),
+                               "step_down_choices": list(_cfg.STEP_DOWN_CHOICES),
                                "advisory_runs": _cfg.ADVISORY_RUNS,
                                "computed_runs": sum(
                                    1 for e in (_read(os.path.join(DATA, "doser_history.json"), [])
@@ -535,8 +552,10 @@ class Handler(BaseHTTPRequestHandler):
         body = self._body()
         if path == "/api/override":
             ml = body.get("ml_day")
-            if not isinstance(ml, (int, float)) or not (ml == 0 or 1.5 <= ml <= 18):
-                return self._json({"ok": False, "err": "0 또는 1.5~18mL/일"}, 400)
+            div = (_read(os.path.join(DATA, "doser_config.json"), {}) or {}).get("dilution_div", 2)
+            lo, hi = 3.0 / div, 36.0 / div
+            if not isinstance(ml, (int, float)) or not (ml == 0 or lo <= ml <= hi):
+                return self._json({"ok": False, "err": "0 또는 %g~%gmL/일" % (lo, hi)}, 400)
             ov = {"ml_day": ml, "id": time.strftime("%Y-%m-%dT%H:%M:%S+09:00")}
             _write(os.path.join(DATA, "doser_override.json"), ov)
             return self._json({"ok": True, "id": ov["id"]})
@@ -554,6 +573,28 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(a, bool):
                     return self._json({"ok": False, "err": "auto_apply 는 true/false"}, 400)
                 new_cfg["auto_apply"] = a
+            for key, choices in (("step_up_pct", _cfg.STEP_UP_CHOICES),
+                                 ("step_down_pct", _cfg.STEP_DOWN_CHOICES)):
+                if key not in body:
+                    continue
+                p = body.get(key)
+                if isinstance(p, bool) or not isinstance(p, int) or p not in choices:
+                    return self._json({"ok": False, "err": "%s 는 %d~%d%% 사이 5%% 단위"
+                                       % (key, choices[0], choices[-1])}, 400)
+                new_cfg[key] = p
+            for key, lo, hi, _d in _cfg.DOSER_NUM_SETTINGS:
+                if key not in body:
+                    continue
+                v = body.get(key)
+                if isinstance(v, bool) or not isinstance(v, int) or not (lo <= v <= hi):
+                    return self._json({"ok": False, "err": "%s 는 %d~%d 사이 정수"
+                                       % (key, lo, hi)}, 400)
+                new_cfg[key] = v
+            if "dilution_div" in body:
+                dv = body.get("dilution_div")
+                if isinstance(dv, bool) or not isinstance(dv, int) or dv not in _cfg.DILUTION_CHOICES:
+                    return self._json({"ok": False, "err": "dilution_div 는 2/4/8 중 하나"}, 400)
+                new_cfg["dilution_div"] = dv
             _write(os.path.join(DATA, "doser_config.json"), new_cfg)
             return self._json({"ok": True,
                                "auto_apply": bool(new_cfg.get("auto_apply", _cfg.AUTO_APPLY))})

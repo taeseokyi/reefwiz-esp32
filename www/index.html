@@ -233,6 +233,46 @@
     justify-content: center;
     margin-top: 0.7rem;
   }
+  /* 증량·감량 폭 — [이름][−][숫자][+] 한 묶음씩. 넓으면 두 묶음이 한 줄, 좁으면 두 줄로 접히고
+     두 묶음의 폭이 같아 줄이 맞는다. 위의 수동 설정·목표 입력과 같은 알약 모양·같은 간격. */
+  .doser-step {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.4rem 1.2rem;
+    margin-top: 0.7rem;
+    font-size: 0.82rem;
+  }
+  .doser-step .grp { display: inline-flex; align-items: center; gap: 0.3rem; }
+  .doser-step label { font-weight: 700; white-space: nowrap; width: 6rem; text-align: right; }
+  .doser-step input {
+    width: 3.6rem; box-sizing: border-box; text-align: center;
+    border: 1px solid var(--teal-light); border-radius: 999px;
+    background: var(--card); color: var(--ink);
+    font: inherit; font-weight: 700; padding: 0.35rem 0.3rem;
+    -moz-appearance: textfield; appearance: textfield;
+  }
+  .doser-step input::-webkit-outer-spin-button,
+  .doser-step input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  .doser-step button {
+    width: 1.9rem; height: 1.9rem; padding: 0; line-height: 1;
+    border: 1px solid var(--teal-light); border-radius: 999px;
+    background: var(--card); color: var(--ink); font: inherit; font-weight: 700; cursor: pointer;
+  }
+  .doser-step button:disabled, .doser-step input:disabled { opacity: 0.45; cursor: default; }
+  /* 희석 농도 — 위 두 묶음([−][숫자][+] = 1.9+3.6+1.9rem + 간격 0.3rem×2)과 같은 폭의 선택 상자 */
+  .doser-step select {
+    width: 8rem; box-sizing: border-box; text-align: center; text-align-last: center;
+    border: 1px solid var(--teal-light); border-radius: 999px;
+    background: var(--card); color: var(--ink);
+    font: inherit; font-weight: 700; padding: 0.35rem 0.3rem;
+  }
+  .doser-step select:disabled { opacity: 0.45; }
+  .doser-step input.wide { width: 8rem; }
+  /* 수조·약품 설정 — 자주 안 바꾸는 값이라 접어 둔다(카드가 길어지지 않게) */
+  .doser-tank { text-align: center; }
+  .doser-tank summary { cursor: pointer; }
+  .doser-tank .doser-step { font-size: 0.82rem; }
   /* 자동 적용 스위치 — 수조에 실제로 약품이 나가기 시작하는 유일한 스위치라, 다른 버튼들과
      같은 알약 모양에 섞이면 안 된다. 테두리 있는 칸으로 떼어 내고 상태를 글자로 못박는다
      (색만으로 상태를 알리면 색각·흑백 화면에서 켜짐/꺼짐이 구분되지 않는다). */
@@ -417,7 +457,7 @@
         </table>
       </div></div>
       <div class="doser-manual">
-        <input type="number" id="doserManualMl" min="0" max="18" step="0.1" inputmode="decimal"
+        <input type="number" id="doserManualMl" min="0" max="18" step="0.05" inputmode="decimal"
                placeholder="원액 mL/일 (0=정지)" aria-label="수동 도징량(원액 mL/일, 0=정지)">
         <button type="button" class="range-btn" id="doserManualSave">수동 설정</button>
         <input type="number" id="doserTargetDkh" min="6" max="9" step="0.1" inputmode="decimal"
@@ -431,6 +471,49 @@
         <button type="button" class="range-btn" id="doserAutoToggle" disabled>—</button>
         <p class="why" id="doserAutoWhy"></p>
       </div>
+      <!-- 증량·감량 폭 — 자동 조정이 한 회차에 바꿀 수 있는 최대 폭. 도징 농도·방법에 따라
+           맞는 값이 달라 고르게 했다(2026-12-14). -->
+      <div class="doser-step" title="자동 조정이 한 회차에 바꿀 수 있는 최대 폭(5% 단위)">
+        <span class="grp">
+          <label for="doserStepUp">증량 폭(%)</label>
+          <button type="button" id="doserStepUpDec" disabled aria-label="증량 폭 5% 줄이기">−</button>
+          <input type="number" id="doserStepUp" inputmode="numeric" disabled
+                 aria-label="자동 조정 증량 폭(1회 최대, %)">
+          <button type="button" id="doserStepUpInc" disabled aria-label="증량 폭 5% 늘리기">+</button>
+        </span>
+        <span class="grp">
+          <label for="doserStepDown">감량 폭(%)</label>
+          <button type="button" id="doserStepDownDec" disabled aria-label="감량 폭 5% 줄이기">−</button>
+          <input type="number" id="doserStepDown" inputmode="numeric" disabled
+                 aria-label="자동 조정 감량 폭(1회 최대, %)">
+          <button type="button" id="doserStepDownInc" disabled aria-label="감량 폭 5% 늘리기">+</button>
+        </span>
+      </div>
+      <details class="doser-settings doser-tank">
+        <summary>🧪 수조·약품 설정 — 물량 · 원액 강도 · 희석 농도 · 접근 일수</summary>
+        <div class="doser-step">
+          <span class="grp" title="수조 총 물량(섬프 포함, L)">
+            <label for="doserTankL">수조 물량(L)</label>
+            <input type="number" class="wide" id="doserTankL" inputmode="numeric" disabled
+                   aria-label="수조 총 물량(L)">
+          </span>
+          <span class="grp" title="제품 표기의 '500 mL 당 탄산염 경도(dKH)' — 올포리프는 2,800">
+            <label for="doserStock">원액 강도</label>
+            <input type="number" class="wide" id="doserStock" inputmode="numeric" disabled
+                   aria-label="원액 강도(500 mL 당 dKH)">
+          </span>
+          <span class="grp" title="통에 실제로 든 희석액의 농도(원액 대비)">
+            <label for="doserDilution">희석 농도</label>
+            <select id="doserDilution" disabled aria-label="통의 희석 농도(원액 대비)"></select>
+          </span>
+          <span class="grp" title="목표와의 차이를 며칠에 걸쳐 좁힐지">
+            <label for="doserApproach">접근 일수</label>
+            <input type="number" class="wide" id="doserApproach" inputmode="numeric" disabled
+                   aria-label="목표 접근 일수">
+          </span>
+        </div>
+        <p class="chart-caption" id="doserSensLine"></p>
+      </details>
       <p class="chart-caption" id="doserManualStatus"></p>
       <!-- ★4개 항목을 `·` 로 이어 붙인 한 문단이었다(2026-08-29): 줄바꿈이 항목 경계와
            맞지 않아 통째로 한 문장처럼 읽혔고, 구분자로 쓴 `·` 가 "수준·추세" 안의 `·` 와
@@ -444,7 +527,8 @@
         <dt>수동 설정</dt>
         <dd>몇 분 내(최대 ~5분) 도저에 적용됩니다</dd>
         <dt>희석</dt>
-        <dd>통은 50% 희석액이라 실도징(펌프가 뿜는 부피)은 원액의 2배입니다</dd>
+        <dd>통은 원액의 <span id="doserDilLabel">1/2</span> 희석액이라 실도징(펌프가 뿜는 부피)은
+            원액의 <span id="doserDilMul">2</span>배입니다 — 위 '희석 농도'에서 통에 맞게 고릅니다</dd>
       </dl>
       <details class="doser-settings">
         <summary>⚙️ 자동 조정 설정·안전 한계 — 수조에 줄 수 있는 최대 영향</summary>
@@ -460,17 +544,23 @@
           <li>CO₂ 편향 제외: <b>새벽 CO₂ 편향 의심 측정(그래프 주황 점)은 추세·수준
             계산에서 제외</b> — 판정은 ref 곡선 형태(평탄 지연+하강)로 자동.
             플래그 조회 실패 시엔 제외 없이 종전대로 계산</li>
-          <li>조정 원리: 필요한 속도(오차÷7일)에서 현재 속도를 뺀 만큼만 도징량을 변경 —
+          <li>조정 원리: 필요한 속도(오차÷접근 일수)에서 현재 속도를 뺀 만큼만 도징량을 변경 —
             이미 목표 쪽으로 움직이고 있으면 그만큼 덜 바꿈(속도 보상)</li>
-          <li>목표 접근: 오차를 <b>7일</b>에 걸쳐 좁힘 — dKH 변화 속도 상한
+          <li>목표 접근: 오차를 <b><span id="doserApproachLabel">7</span>일</b>에 걸쳐 좁힘 — dKH 변화 속도 상한
             <b>±0.25 dKH/일</b> (허용 오차 ±0.5의 절반)</li>
-          <li>1회 조정 폭: 현재 도징량의 <b>최대 ±30%</b><span id="doserNextRange"></span></li>
-          <li>도징량 절대 범위: <b>원액 1.5~18.0 mL/일</b> 또는 <b>0 = 정지</b>
-            (실도징 3~36 mL/일, 펌프 2000~24000ms; 정지는 lrt 0 = 무배출). 자동 조정은
-            1.5~18 안에서만 움직이고, <b>정지는 수동 설정으로만</b> 가능</li>
-          <li>미세 변경 무시(데드밴드): 원액 0.15 mL/일(200ms) 미만 차이는 유지</li>
-          <li>감도 가정: 원액 1 mL/일 ≈ <b>+0.006 dKH/일</b>
-            (6/29 볼루스 55mL→+0.32 dKH 실측 유도)</li>
+          <li>1회 조정 폭: <b>증량은 현재 도징량의 최대
+            +<span id="doserStepUpLabel">—</span>%</b>, <b>감량은 최대
+            −<span id="doserStepDownLabel">—</span>%</b> (위 '증량 폭'·'감량 폭'에서 5% 단위로 입력. 감량 100%는
+            한 회차에 정지까지 가능 — 올포리프는 반응이 늦어 감량을 미루지 않도록)<span id="doserNextRange"></span></li>
+          <li>도징량 절대 범위: <b>원액 <span class="js-ml-min">1.5</span>~<span class="js-ml-max">18</span> mL/일</b>
+            또는 <b>0 = 정지</b> (실도징 3~36 mL/일, 펌프 2000~24000ms; 정지는 lrt 0 = 무배출).
+            펌프 한계는 고정이라 <b>원액 기준 범위는 희석 농도에 비례</b>합니다. 자동 조정은 이 범위
+            안에서 움직이고, <b>감량 요구가 <span class="js-ml-min">1.5</span> 미만이면 스스로 정지</b>(자동
+            모드는 목표 아래로 내려오면 <span class="js-ml-min">1.5</span>부터 재개)</li>
+          <li>미세 변경 무시(데드밴드): 원액 <span id="doserDeadbandMl">0.15</span> mL/일(200ms) 미만 차이는 유지</li>
+          <li>감도: 원액 1 mL/일 ≈ <b>+<span id="doserSensLabel">—</span> dKH/일</b>
+            (원액 강도 ÷ 500 ÷ 수조 물량 — '수조·약품 설정'에서 입력. 강도는 제품 표기의
+            "500 mL 당 dKH")</li>
           <li>중단·보호: 최근 7일 유효 측정 10점 미만(CO₂ 제외 후)이거나 CO₂ 제외가
             9점을 넘으면(판정기 오작동 의심) 조정 안 함 ·
             적용 실패 시 이전값 롤백 · 수동 설정이 있는 회차는 자동 조정 생략</li>
@@ -1027,15 +1117,53 @@
       document.getElementById("plateauMeta").textContent = "불러오지 못했습니다";
     });
 
-  // 통에는 50% 희석액이 들어 있어 펌프가 실제로 뿜는 부피(실도징)는 원액의 2배.
-  // doser_adjust.py 의 DILUTION=0.5, DOSES_PER_DAY=6 과 같은 값이어야 한다.
-  const DOSER_DILUTION = 0.5, DOSER_DOSES_PER_DAY = 6;
-  // 자동 조정 안전 레일 — doser_adjust.py 의 STEP_MAX_FRAC, LRT_MIN/MAX(원액 환산)와
-  // 같은 값이어야 한다. 설정 목록(doser-settings)의 고정 문구도 함께 갱신할 것.
-  const DOSER_STEP_MAX_FRAC = 0.30, DOSER_ML_MIN = 1.5, DOSER_ML_MAX = 18.0;
+  // 통에는 희석액이 들어 있어 펌프가 실제로 뿜는 부피(실도징)는 원액의 (희석 분모)배.
+  // 희석 분모(2 = 원액의 1/2)·원액 기준 최소/최대는 /api/config 가 준다 — 아래는 받기 전까지의
+  // 기본값(config.py 의 DILUTION=0.5, LRT_MIN/MAX 환산)이다. DOSES_PER_DAY=6 은 config.py 와 같아야 한다.
+  const DOSER_DOSES_PER_DAY = 6;
+  let doserDilutionDiv = 2, doserMlMin = 1.5, doserMlMax = 18.0;
+  const fmtMl = (v) => String(Math.round(v * 1000) / 1000);
+  // '다음 증량은 얼마까지' 문구 — 현재 도징량(이력)과 증량 폭(설정)이 따로 도착하므로
+  // 둘 다 모였을 때만 적는다(모르는 값을 지어내지 않는다).
+  let doserCurMl = null, doserStepUpPct = null;
+  function renderNextRange() {
+    if (!(doserCurMl > 0) || typeof doserStepUpPct !== "number") return;
+    const nextHi = Math.min(doserMlMax, doserCurMl * (1 + doserStepUpPct / 100));
+    document.getElementById("doserNextRange").textContent =
+      " — 지금(" + doserCurMl.toFixed(2) + " mL/일) 기준 다음 증량은 원액 " +
+      nextHi.toFixed(2) + " mL/일까지";
+  }
+  // '현재 도징' 줄 — 이력(펌프 동작 시간)과 설정(희석 농도)이 따로 도착하므로 어느 쪽이 와도 다시 그린다.
+  // ★원액 mL/일은 이력에 적힌 값이 아니라 **지금 농도로 lrt 를 환산**한다: 농도를 바꾸면 같은
+  //   펌프 동작이 다른 원액량이 되는데, 이력의 숫자는 기록 당시 농도로 계산된 것이기 때문이다.
+  let doserLatest = null;
+  function renderDoserNow() {
+    const e = doserLatest;
+    if (!e) return;
+    const ts = e.ts ? Number(e.ts.slice(5, 7)) + "/" + Number(e.ts.slice(8, 10)) + " " + e.ts.slice(11, 16) : "—";
+    const curLrt = e.applied ? e.lrt_new : e.lrt_old;
+    const curMl = typeof curLrt === "number"
+      ? curLrt / 4000 * DOSER_DOSES_PER_DAY / doserDilutionDiv      // MS_PER_ML = 4000
+      : (e.applied ? e.ml_day_new : e.ml_day_old);
+    if (curMl > 0) {
+      document.getElementById("doserNow").textContent =
+        "현재 도징: 원액 " + curMl.toFixed(2) + " mL/일 (" + realDose(curMl) +
+        (typeof curLrt === "number" ? ", 1회 " + (curLrt / 1000).toFixed(1) + "초" : "") +
+        ") · " + ts + " 기준";
+      doserCurMl = curMl;
+      renderNextRange();
+    } else {
+      doserCurMl = null;
+      document.getElementById("doserNow").textContent =
+        "현재 도징: 정지 (lrt 0, 무배출) · " + ts + " 기준";
+      document.getElementById("doserNextRange").textContent =
+        " — 정지 상태(자동 모드면 KH 가 목표 아래로 내려갈 때 원액 " + fmtMl(doserMlMin) +
+        " mL/일부터 스스로 재개)";
+    }
+  }
   const realDose = (mlStock) => {
     if (!(mlStock > 0)) return "정지 (도징 안 함)";  // 0=정지(lrt 0)
-    const daily = mlStock / DOSER_DILUTION;
+    const daily = mlStock * doserDilutionDiv;
     return "실도징 " + (daily / DOSER_DOSES_PER_DAY).toFixed(1) + " mL × " +
       DOSER_DOSES_PER_DAY + "회 = " + daily.toFixed(1) + " mL/일";
   };
@@ -1054,26 +1182,8 @@
         ts ? Number(ts.slice(5, 7)) + "/" + Number(ts.slice(8, 10)) + " " + ts.slice(11, 16) : "—";
 
       // 현재 도징량 = 마지막으로 계산까지 간 항목 기준(적용됐으면 new, 권고/실패면 old 유지)
-      const latest = [...hist].reverse().find((e) => e.mode !== "abort");
-      if (latest) {
-        const curMl = latest.applied ? latest.ml_day_new : latest.ml_day_old;
-        const curLrt = latest.applied ? latest.lrt_new : latest.lrt_old;
-        if (curMl > 0) {
-          document.getElementById("doserNow").textContent =
-            "현재 도징: 원액 " + curMl.toFixed(1) + " mL/일 (" + realDose(curMl) +
-            ", 1회 " + (curLrt / 1000).toFixed(1) + "초) · " + fmtTs(latest.ts) + " 기준";
-          const nextLo = Math.max(DOSER_ML_MIN, curMl * (1 - DOSER_STEP_MAX_FRAC));
-          const nextHi = Math.min(DOSER_ML_MAX, curMl * (1 + DOSER_STEP_MAX_FRAC));
-          document.getElementById("doserNextRange").textContent =
-            " — 지금(" + curMl.toFixed(1) + " mL/일) 기준 다음 조정은 원액 " +
-            nextLo.toFixed(1) + "~" + nextHi.toFixed(1) + " mL/일 안";
-        } else {
-          document.getElementById("doserNow").textContent =
-            "현재 도징: 정지 (lrt 0, 무배출) · " + fmtTs(latest.ts) + " 기준";
-          document.getElementById("doserNextRange").textContent =
-            " — 정지 상태(자동 모드면 KH 가 목표 아래로 내려갈 때 원액 1.5 mL/일부터 스스로 재개)";
-        }
-      }
+      doserLatest = [...hist].reverse().find((e) => e.mode !== "abort") || null;
+      renderDoserNow();
 
       const badge = {
         advisory: ["권고", "advisory"], auto: ["자동", "auto"],
@@ -1181,9 +1291,10 @@
 
   document.getElementById("doserManualSave").addEventListener("click", async () => {
     const statusEl = document.getElementById("doserManualStatus");
-    const ml = Math.round(parseFloat(document.getElementById("doserManualMl").value) * 10) / 10;
-    if (!(ml === 0 || (ml >= 1.5 && ml <= 18))) {
-      statusEl.textContent = "원액 0(정지) 또는 1.5~18 mL/일로 입력하세요";
+    const ml = Math.round(parseFloat(document.getElementById("doserManualMl").value) * 100) / 100;
+    if (!(ml === 0 || (ml >= doserMlMin && ml <= doserMlMax))) {
+      statusEl.textContent = "원액 0(정지) 또는 " + fmtMl(doserMlMin) + "~" + fmtMl(doserMlMax) +
+        " mL/일로 입력하세요(희석 농도 1/" + doserDilutionDiv + " 기준)";
       return;
     }
     const ok = await saveJson(
@@ -1272,6 +1383,184 @@
       document.getElementById("doserTargetDkh").value = cfg.target_dkh.toFixed(1);
     }
     if (typeof cfg.auto_apply === "boolean") renderAuto(cfg);
+    renderStepDown(cfg);
+    renderDilution(cfg);
+    renderNums(cfg);
+  }
+
+  // 수조 물량·원액 강도·접근 일수 — 범위와 현재 값은 기기가 준 것만 쓴다. Enter 나 칸을 벗어나면 저장.
+  const NUM_CTRLS = [
+    { key: "tank_l", id: "doserTankL", name: "수조 물량", unit: " L" },
+    { key: "stock_dkh_500ml", id: "doserStock", name: "원액 강도", unit: " dKH/500mL" },
+    { key: "approach_days", id: "doserApproach", name: "접근 일수", unit: "일" },
+  ];
+  const fmtSens = (v) => (Math.round(v * 10000) / 10000).toFixed(4);
+  for (const s of NUM_CTRLS) {
+    s.el = document.getElementById(s.id);
+    s.saved = null;
+    s.el.addEventListener("keydown", (e) => { if (e.key === "Enter") s.el.blur(); });
+    s.el.addEventListener("change", async () => {
+      const statusEl = document.getElementById("doserManualStatus");
+      const lo = Number(s.el.min), hi = Number(s.el.max);
+      let v = Math.round(Number(s.el.value));
+      if (s.el.value === "" || !isFinite(v)) { s.el.value = String(s.saved); return; }
+      if (v < lo || v > hi) {
+        statusEl.textContent = s.name + "은(는) " + lo + "~" + hi + " 사이로 입력하세요";
+        s.el.value = String(s.saved);
+        return;
+      }
+      s.el.value = String(v);
+      if (v === s.saved) return;
+      s.el.disabled = true;
+      const saved = await saveJson(DOSER_CFG_API, { [s.key]: v },
+                                   "config: 도저 " + s.name + " " + v + s.unit + " (대시보드)", statusEl);
+      await loadDoserCfg();          // 기기가 실제로 저장한 값으로 화면을 맞춘다
+      if (saved)
+        statusEl.textContent = "✅ " + s.name + " 저장됨: " + v + s.unit +
+          (s.key === "approach_days" ? "" : " — 감도 원액 1 mL/일 ≈ +" +
+            (doserCfg && typeof doserCfg.sens === "number" ? fmtSens(doserCfg.sens) : "?") + " dKH/일") +
+          " · 다음 자동 조정(매일 1회)부터 적용됩니다";
+    });
+  }
+  function renderNums(cfg) {
+    const lim = cfg.limits || {};
+    for (const s of NUM_CTRLS) {
+      const cur = cfg[s.key], r = lim[s.key];
+      if (typeof cur !== "number" || !Array.isArray(r)) { s.el.disabled = true; continue; }
+      s.saved = cur;
+      s.el.min = String(r[0]); s.el.max = String(r[1]); s.el.step = "1";
+      if (document.activeElement !== s.el) s.el.value = String(cur);
+      s.el.disabled = false;
+    }
+    if (typeof cfg.approach_days === "number")
+      document.getElementById("doserApproachLabel").textContent = String(cfg.approach_days);
+    if (typeof cfg.sens === "number") {
+      document.getElementById("doserSensLabel").textContent = fmtSens(cfg.sens);
+      document.getElementById("doserSensLine").textContent =
+        "감도: 원액 1 mL/일 ≈ +" + fmtSens(cfg.sens) + " dKH/일 (원액 강도 " + cfg.stock_dkh_500ml +
+        " ÷ 500 ÷ 물량 " + cfg.tank_l + " L)";
+    }
+  }
+
+  // 희석 농도 — 통에 실제로 든 농도를 고른다. 원액 mL/일 <-> 펌프 동작 시간 환산이 이 값을 따른다.
+  const dilSel = document.getElementById("doserDilution");
+  function renderDilution(cfg) {
+    const choices = Array.isArray(cfg.dilution_choices) ? cfg.dilution_choices : [];
+    const cur = cfg.dilution_div;
+    if (!choices.length || typeof cur !== "number") { dilSel.disabled = true; return; }
+    doserDilutionDiv = cur;
+    if (typeof cfg.ml_min === "number") doserMlMin = cfg.ml_min;
+    if (typeof cfg.ml_max === "number") doserMlMax = cfg.ml_max;
+    dilSel.innerHTML = "";
+    for (const c of choices) {
+      const o = document.createElement("option");
+      o.value = String(c);
+      o.textContent = "1/" + c + " (" + (100 / c) + "%)";
+      dilSel.appendChild(o);
+    }
+    dilSel.value = String(cur);
+    dilSel.disabled = false;
+    document.getElementById("doserDilLabel").textContent = "1/" + cur;
+    document.getElementById("doserDilMul").textContent = String(cur);
+    document.querySelectorAll(".js-ml-min").forEach((e) => { e.textContent = fmtMl(doserMlMin); });
+    document.querySelectorAll(".js-ml-max").forEach((e) => { e.textContent = fmtMl(doserMlMax); });
+    document.getElementById("doserDeadbandMl").textContent = fmtMl(0.3 / cur);   // 200ms 의 원액 환산
+    const mlIn = document.getElementById("doserManualMl");
+    mlIn.max = String(doserMlMax);
+    mlIn.placeholder = "원액 mL/일 (0=정지)";
+    renderDoserNow();
+  }
+  dilSel.addEventListener("change", async () => {
+    const statusEl = document.getElementById("doserManualStatus");
+    const was = doserDilutionDiv, now = parseInt(dilSel.value, 10);
+    if (now === was) return;
+    // ★펌프 동작 시간은 그대로다 — 통의 농도가 실제로 바뀐 것이 아니라면 고르면 안 된다.
+    const ok = window.confirm(
+      "희석 농도를 1/" + was + " → 1/" + now + " 로 바꿉니다.\n\n" +
+      "통에 실제로 든 희석액의 농도와 같아야 합니다. 펌프 동작 시간은 그대로이고, " +
+      "화면의 원액 mL/일 환산과 최소·최대 도징량만 새 농도로 바뀝니다" +
+      (doserCurMl > 0
+        ? "(지금 도징: 원액 " + doserCurMl.toFixed(2) + " → " + (doserCurMl * was / now).toFixed(2) + " mL/일).\n\n"
+        : ".\n\n") +
+      "바꿀까요?");
+    if (!ok) { dilSel.value = String(was); return; }
+    dilSel.disabled = true;
+    const saved = await saveJson(DOSER_CFG_API, { dilution_div: now },
+                                 "config: 도저 희석 농도 1/" + now + " (대시보드)", statusEl);
+    await loadDoserCfg();          // 기기가 실제로 저장한 값으로 화면을 맞춘다
+    if (saved)
+      statusEl.textContent = "✅ 희석 농도 저장됨: 1/" + now + " — 원액 기준 도징 범위 " +
+        fmtMl(doserMlMin) + "~" + fmtMl(doserMlMax) + " mL/일. 도징량을 유지하려면 '수동 설정'으로 다시 넣으세요";
+  });
+
+  // 증량·감량 폭 — 범위와 현재 값은 기기가 준 것만 쓴다(못 읽으면 잠근 채 둔다).
+  // 숫자를 직접 치거나 ± 버튼으로 한 칸(5%)씩 맞춘다. 손을 뗀 뒤 잠깐 기다렸다 한 번만 저장한다.
+  const STEP_CTRLS = [
+    { key: "step_up_pct", choicesKey: "step_up_choices", id: "doserStepUp",
+      label: "doserStepUpLabel", name: "증량 폭", sign: "+" },
+    { key: "step_down_pct", choicesKey: "step_down_choices", id: "doserStepDown",
+      label: "doserStepDownLabel", name: "감량 폭", sign: "−" },
+  ];
+  for (const s of STEP_CTRLS) {
+    s.el = document.getElementById(s.id);
+    s.dec = document.getElementById(s.id + "Dec");
+    s.inc = document.getElementById(s.id + "Inc");
+    s.saved = null;          // 기기에 저장돼 있는 값
+    s.timer = null;
+    // 친 값을 범위 안의 가장 가까운 칸으로 맞춘다(37 -> 35). 숫자가 아니면 저장된 값으로 되돌린다.
+    s.snap = () => {
+      const lo = Number(s.el.min), hi = Number(s.el.max), st = Number(s.el.step) || 5;
+      let v = Number(s.el.value);
+      if (s.el.value === "" || !isFinite(v)) v = s.saved;
+      v = Math.min(hi, Math.max(lo, Math.round(v / st) * st));
+      s.el.value = String(v);
+      s.dec.disabled = s.el.disabled || v <= lo;
+      s.inc.disabled = s.el.disabled || v >= hi;
+      return v;
+    };
+    s.save = async () => {
+      s.timer = null;
+      const p = s.snap();
+      if (p === s.saved) return;
+      const statusEl = document.getElementById("doserManualStatus");
+      const saved = await saveJson(DOSER_CFG_API, { [s.key]: p },
+                                   "config: 도저 " + s.name + " " + p + "% (대시보드)", statusEl);
+      await loadDoserCfg();          // 기기가 실제로 저장한 값으로 화면을 맞춘다
+      if (saved)
+        statusEl.textContent = "✅ " + s.name + " 저장됨: 1회 최대 " + s.sign + p +
+          "% — 다음 자동 조정(매일 1회)부터 적용됩니다";
+    };
+    s.later = () => { clearTimeout(s.timer); s.timer = setTimeout(s.save, 700); };
+    s.el.addEventListener("change", () => { s.snap(); s.later(); });   // Enter·포커스 이동 때
+    // Enter 로 확정 — 포커스를 내보내 change 가 반드시 나게 한다(모바일 자판도 닫힌다).
+    s.el.addEventListener("keydown", (e) => { if (e.key === "Enter") s.el.blur(); });
+    const nudge = (dir) => {
+      s.el.value = String(s.snap() + dir * (Number(s.el.step) || 5));
+      s.snap();
+      s.later();
+    };
+    s.dec.addEventListener("click", () => nudge(-1));
+    s.inc.addEventListener("click", () => nudge(+1));
+  }
+  function renderStepDown(cfg) {
+    for (const s of STEP_CTRLS) {
+      const choices = Array.isArray(cfg[s.choicesKey]) ? cfg[s.choicesKey] : [];
+      const cur = cfg[s.key];
+      if (choices.length < 2 || typeof cur !== "number") {
+        s.el.disabled = true; s.dec.disabled = true; s.inc.disabled = true;
+        continue;
+      }
+      s.saved = cur;
+      if (s.timer) continue;         // 사람이 막 고치는 중이면 손대지 않는다(저장 뒤 다시 맞춘다)
+      s.el.min = String(choices[0]);
+      s.el.max = String(choices[choices.length - 1]);
+      s.el.step = String(choices[1] - choices[0]);
+      s.el.value = String(cur);
+      s.el.disabled = false;
+      s.snap();
+      document.getElementById(s.label).textContent = String(cur);
+    }
+    if (typeof cfg.step_up_pct === "number") { doserStepUpPct = cfg.step_up_pct; renderNextRange(); }
   }
 
   let doserCfg = null;

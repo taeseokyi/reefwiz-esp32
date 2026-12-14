@@ -56,12 +56,46 @@ def _write_json(path, obj):
 
 # ── 변환/계획 (원본 동일) ──
 
+def dilution_div():
+    """통의 희석 농도 분모(2 = 원액의 1/2) — `/data/doser_config.json` 의 `dilution_div` 가 고를 수
+    있는 값(`config.DILUTION_CHOICES`)이면 그것, 아니면 `config.DILUTION` 기본값.
+    mL/일 <-> lrt 환산의 **단일 경로**다(자동 조정·수동 설정·정비 페이지가 전부 여기를 지난다)."""
+    data = _read_json(CONFIG_FILE)
+    d = data.get("dilution_div") if isinstance(data, dict) else None
+    if isinstance(d, int) and not isinstance(d, bool) and d in config.DILUTION_CHOICES:
+        return d
+    return int(round(1.0 / config.DILUTION))
+
+
+def num_setting(key):
+    """숫자 설정(수조 물량·원액 강도·목표 접근 일수) — `/data/doser_config.json` 의 값이 정수이고
+    `config.DOSER_NUM_SETTINGS` 의 범위 안이면 그것, 아니면 기본값."""
+    for k, lo, hi, dflt in config.DOSER_NUM_SETTINGS:
+        if k == key:
+            data = _read_json(CONFIG_FILE)
+            v = data.get(key) if isinstance(data, dict) else None
+            if isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi:
+                return v
+            return dflt
+    raise KeyError(key)
+
+
+def sens():
+    """감도 — 원액 1 mL/일이 수조 dKH 를 하루에 올리는 양. 원액 강도(500 mL 당 dKH) ÷ 500 ÷ 물량."""
+    return num_setting("stock_dkh_500ml") / 500.0 / num_setting("tank_l")
+
+
 def lrt_to_ml_day(lrt_ms):
-    return lrt_ms / config.MS_PER_ML * config.DOSES_PER_DAY * config.DILUTION
+    return lrt_ms / config.MS_PER_ML * config.DOSES_PER_DAY / dilution_div()
 
 
 def ml_day_to_lrt(ml_day):
-    return ml_day / (config.DOSES_PER_DAY * config.DILUTION) * config.MS_PER_ML
+    return ml_day * dilution_div() / config.DOSES_PER_DAY * config.MS_PER_ML
+
+
+def ml_range():
+    """지금 농도에서 펌프가 낼 수 있는 원액 mL/일 범위 (최소, 최대) — LRT_MIN/MAX 환산."""
+    return lrt_to_ml_day(config.LRT_MIN), lrt_to_ml_day(config.LRT_MAX)
 
 
 def plan_lrt(ml_day):
@@ -171,8 +205,9 @@ def theil_sen_per_day(pts, times):
     return _median(slopes)
 
 
-def compute(level, slope, cur_lrt, target=None, auto=False):
-    """새 lrt 와 근거 — 순수 계산(스텝 캡, 절대범위, 데드밴드, 정지 유지 가드).
+def compute(level, slope, cur_lrt, target=None, auto=False, down_frac=None, up_frac=None,
+            sens_val=None, approach_days=None):
+    """새 lrt 와 근거 — 순수 계산(방향별 스텝 캡, 절대범위, 데드밴드, 정지 유지 가드).
 
     auto: 자동 적용 모드인가. ★자동 모드에서는 정지(0)에서도 **스스로 재개**한다 — 목표 미만이고
       계산이 증량을 원하면 하한(LRT_MIN)부터(사용자 결정 2026-09-25: 수동/자동 스위치가 그 판단이다,
@@ -182,11 +217,19 @@ def compute(level, slope, cur_lrt, target=None, auto=False):
       '더 넣어라'로 뒤집힌다(아래 주석의 2026-09-06 실장 회귀). 원본과 갈리는 유일한 지점이다."""
     if target is None:
         target = config.TARGET_DKH
+    if down_frac is None:
+        down_frac = config.STEP_DOWN_MAX_FRAC
+    if up_frac is None:
+        up_frac = config.STEP_MAX_FRAC
+    if sens_val is None:
+        sens_val = sens()
+    if approach_days is None:
+        approach_days = num_setting("approach_days")
     error = target - level
     desired_rate = max(-config.DAILY_RATE_CAP,
-                       min(config.DAILY_RATE_CAP, error / config.APPROACH_DAYS))
+                       min(config.DAILY_RATE_CAP, error / float(approach_days)))
     delta_rate = desired_rate - slope
-    delta_ml = delta_rate / config.SENS
+    delta_ml = delta_rate / sens_val
     cur_ml = lrt_to_ml_day(cur_lrt)
     raw_lrt = ml_day_to_lrt(cur_ml + delta_ml)
 
@@ -208,10 +251,21 @@ def compute(level, slope, cur_lrt, target=None, auto=False):
                 "new_lrt": new_lrt, "notes": notes}
 
     notes = []
-    step_cap = cur_lrt * config.STEP_MAX_FRAC
-    if abs(raw_lrt - cur_lrt) > step_cap:
-        raw_lrt = cur_lrt + (step_cap if raw_lrt > cur_lrt else -step_cap)
-        notes.append("스텝 +-30% 제한")
+    # ★스텝 제한은 방향별로 따로 두고 둘 다 대시보드에서 고른다(사용자 결정 2026-12-14) —
+    #   증량 up_frac(기본 +30%), 감량 down_frac(기본 100% = 한 회차에 정지까지 허용). 도징 농도나
+    #   도징 방법이 바뀌면 맞는 폭도 달라지므로 굽지 않고 설정으로 뒀다. 올포리프는 투입 뒤 반응이
+    #   늦어 이미 넣은 양이 며칠 더 KH 를 올리는데, 종전의 -30%/일 제한은 목표를 넘긴 뒤에도
+    #   정지까지 사나흘을 끌었다(실측 11-26~28: 4.27->3.0->2.1->0,
+    #   12-12~14: 4.2->3.52->2.47->1.72 mL/일).
+    up_cap = cur_lrt * up_frac
+    down_cap = cur_lrt * down_frac
+    if raw_lrt - cur_lrt > up_cap:
+        raw_lrt = cur_lrt + up_cap
+        notes.append("스텝 +%d%% 제한" % round(up_frac * 100))
+    elif cur_lrt - raw_lrt > down_cap:
+        raw_lrt = cur_lrt - down_cap
+        if down_frac < 1.0:                     # 100% 는 '정지까지 허용'이라 따로 적을 게 없다
+            notes.append("스텝 -%d%% 제한" % round(down_frac * 100))
     stop = False
     if raw_lrt > config.LRT_MAX:
         raw_lrt = config.LRT_MAX
@@ -381,6 +435,28 @@ def fetch_target():
     return t if config.TARGET_LO <= t <= config.TARGET_HI else config.TARGET_DKH
 
 
+def _step_pct(key, choices, default_frac):
+    data = _read_json(CONFIG_FILE)
+    p = data.get(key) if isinstance(data, dict) else None
+    if isinstance(p, int) and not isinstance(p, bool) and p in choices:
+        return p
+    return int(round(default_frac * 100))
+
+
+def step_up_pct():
+    """증량 1회 최대 폭(%) — `/data/doser_config.json` 의 `step_up_pct` 가 고를 수 있는 값
+    (`config.STEP_UP_CHOICES`)이면 그것, 아니면 `config.STEP_MAX_FRAC` 기본값(30%).
+    읽기 실패·불량값은 기본값으로 떨어진다."""
+    return _step_pct("step_up_pct", config.STEP_UP_CHOICES, config.STEP_MAX_FRAC)
+
+
+def step_down_pct():
+    """감량 1회 최대 폭(%) — `/data/doser_config.json` 의 `step_down_pct` 가 고를 수 있는 값
+    (`config.STEP_DOWN_CHOICES`)이면 그것, 아니면 `config.STEP_DOWN_MAX_FRAC` 기본값.
+    ★읽기 실패·불량값은 기본값(100%)으로 떨어진다 — 감량을 덜 막는 쪽이 '안 넣는 쪽'이다."""
+    return _step_pct("step_down_pct", config.STEP_DOWN_CHOICES, config.STEP_DOWN_MAX_FRAC)
+
+
 def auto_apply_enabled():
     """자동 적용 여부 — `/data/doser_config.json` 의 `auto_apply` 가 있으면 그것,
     없으면 굽어 있는 `config.AUTO_APPLY` 가 기본값이다. **실효값의 단일 경로**다.
@@ -472,7 +548,8 @@ def preview(cur_lrt=None):
         cur_lrt = next((e["lrt_new"] for e in reversed(hist)
                         if isinstance(e.get("lrt_new"), int)), 8000)
     target = fetch_target()
-    r = compute(level, slope, cur_lrt, target, auto=auto_apply_enabled())
+    r = compute(level, slope, cur_lrt, target, auto=auto_apply_enabled(),
+                down_frac=step_down_pct() / 100.0, up_frac=step_up_pct() / 100.0)
     note = ", ".join(r["notes"])
     if co2_note:
         note = (note + " | " if note else "") + co2_note
@@ -517,7 +594,8 @@ def slot_adjust():
 
     mode = ("advisory" if not auto_apply_enabled()
             or computed_run_count(load_history()) < config.ADVISORY_RUNS else "auto")
-    r = compute(level, slope, cur_lrt, target, auto=(mode == "auto"))
+    r = compute(level, slope, cur_lrt, target, auto=(mode == "auto"),
+                down_frac=step_down_pct() / 100.0, up_frac=step_up_pct() / 100.0)
     applied = False
     note = ", ".join(r["notes"])
     if co2_note:
@@ -534,7 +612,7 @@ def slot_adjust():
 
     entry = {
         "ts": rwtime.stamp(), "mode": mode, "level": round(level, 3),
-        "slope_per_day": round(slope, 3), "target": target, "error": r["error"],
+        "slope_per_day": round(slope, 3), "target": target, "sens": round(sens(), 4), "error": r["error"],
         "lrt_old": cur_lrt, "lrt_new": r["new_lrt"], "lgt_min": cur_lgt,
         "ml_day_old": round(lrt_to_ml_day(cur_lrt), 2),
         "ml_day_new": round(lrt_to_ml_day(r["new_lrt"]), 2),

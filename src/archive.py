@@ -228,6 +228,17 @@ def _validate(name, val):
     """복원 값 검증 — 범위는 config 의 운용 한계를 그대로 쓴다."""
     try:
         if name == "doser_config.json":
+            for key, choices in (("step_up_pct", config.STEP_UP_CHOICES),
+                                 ("step_down_pct", config.STEP_DOWN_CHOICES),
+                                 ("dilution_div", config.DILUTION_CHOICES)):
+                p = val.get(key)
+                if p is not None and (isinstance(p, bool) or p not in choices):
+                    return False, "%s %r 는 고를 수 없는 값" % (key, p)
+            for key, lo, hi, _d in config.DOSER_NUM_SETTINGS:
+                v = val.get(key)
+                if v is not None and (isinstance(v, bool) or not isinstance(v, int)
+                                      or not (lo <= v <= hi)):
+                    return False, "%s %r 범위 밖(%d~%d)" % (key, v, lo, hi)
             t = val.get("target_dkh")
             if t is None:
                 return True, ""
@@ -259,8 +270,12 @@ def _validate(name, val):
             if ml is None:
                 return True, ""
             ml = float(ml)
-            # 0 = 도징 정지(원본 규약). 그 외는 대시보드와 같은 상한/하한.
-            if ml != 0 and not (1.5 <= ml <= 18.0):
+            # 0 = 도징 정지(원본 규약). 그 외는 펌프 범위 — 농도(1/2~1/8)에 따라 달라지므로 가장
+            # 넓은 쪽으로 받는다(적용할 때 plan_lrt 가 지금 농도의 범위로 다시 자른다).
+            per_ms = config.DOSES_PER_DAY / float(config.MS_PER_ML)
+            lo = config.LRT_MIN * per_ms / max(config.DILUTION_CHOICES)
+            hi = config.LRT_MAX * per_ms / min(config.DILUTION_CHOICES)
+            if ml != 0 and not (lo - 0.001 <= ml <= hi + 0.001):
                 return False, "ml_day %.2f 범위 밖" % ml
     except (TypeError, ValueError):
         return False, "숫자 아님"

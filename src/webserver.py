@@ -6,7 +6,8 @@
 #   GET  /api/ver              → 규약 한 줄만 텍스트로(version.ver) — 장비 `ver` 명령의 HTTP 창구
 #   GET/POST /api/override     → doser_override.json  (POST 시 id 자동 부여, 즉시 적용 이벤트)
 #   GET  /api/override/state   → doser_override_state.json (적용 여부 표시용)
-#   GET/POST /api/config       → doser_config.json {target_dkh, auto_apply} — 두 키를 병합 저장
+#   GET/POST /api/config       → doser_config.json {target_dkh, auto_apply, step_up_pct, step_down_pct, dilution_div,
+#                                 tank_l, stock_dkh_500ml, approach_days} — 키별 병합 저장
 #   GET/POST /api/ph_cal       → ph_cal.json (표시 전용 한나 보정)
 #   GET/POST /api/devices      → 장치 목록(BT 주소·이름·시계 동기 시각). config 보다 우선
 #   GET/POST /api/schedule     → 측정 회차·도저 조정 회차. config 보다 우선
@@ -354,9 +355,12 @@ def _api(conn, method, path, body, query=""):
         if method == "GET":
             return _send_json(conn, _read_json_file(d + "/doser_override.json") or {})
         ml = body.get("ml_day")
-        # 대시보드 규칙: 0(정지) 또는 1.5~18mL/일 — 방어적으로 서버에서도 검증
-        if not isinstance(ml, (int, float)) or not (ml == 0 or 1.5 <= ml <= 18):
-            return _send_json(conn, {"ok": False, "err": "0 또는 1.5~18mL/일"}, "400 Bad Request")
+        # 대시보드 규칙: 0(정지) 또는 펌프 범위(농도 1/2 이면 1.5~18mL/일) — 서버에서도 검증
+        lo, hi = doser.ml_range()
+        if (isinstance(ml, bool) or not isinstance(ml, (int, float))
+                or not (ml == 0 or lo - 0.001 <= ml <= hi + 0.001)):
+            return _send_json(conn, {"ok": False, "err": "0 또는 %g~%gmL/일" % (lo, hi)},
+                              "400 Bad Request")
         ov = {"ml_day": ml, "id": rwtime.iso_id()}
         _write_json_file(d + "/doser_override.json", ov)
         state.override_pending = True            # 메인 루프가 즉시 적용(측정 중이면 종료 후)
@@ -373,6 +377,20 @@ def _api(conn, method, path, body, query=""):
             cur = _read_json_file(d + "/doser_config.json") or {}
             return _send_json(conn, {"target_dkh": cur.get("target_dkh", config.TARGET_DKH),
                                      "auto_apply": doser.auto_apply_enabled(),
+                                     "tank_l": doser.num_setting("tank_l"),
+                                     "stock_dkh_500ml": doser.num_setting("stock_dkh_500ml"),
+                                     "approach_days": doser.num_setting("approach_days"),
+                                     "limits": dict((k, [lo, hi]) for k, lo, hi, _d
+                                                    in config.DOSER_NUM_SETTINGS),
+                                     "sens": doser.sens(),
+                                     "dilution_div": doser.dilution_div(),
+                                     "dilution_choices": list(config.DILUTION_CHOICES),
+                                     "ml_min": doser.ml_range()[0],
+                                     "ml_max": doser.ml_range()[1],
+                                     "step_up_pct": doser.step_up_pct(),
+                                     "step_up_choices": list(config.STEP_UP_CHOICES),
+                                     "step_down_pct": doser.step_down_pct(),
+                                     "step_down_choices": list(config.STEP_DOWN_CHOICES),
                                      "advisory_runs": config.ADVISORY_RUNS,
                                      "computed_runs": doser.computed_run_count(
                                          doser.load_history())})
@@ -399,6 +417,46 @@ def _api(conn, method, path, body, query=""):
             new["auto_apply"] = a
             if was != a:
                 changes.append("자동 적용 %s -> %s" % ("켬" if was else "끔", "켬" if a else "끔"))
+        # 증량·감량 폭 — 정해진 값만 받는다(bool 은 int 로 통과하므로 따로 거른다).
+        for key, choices, getter, label in (
+                ("step_up_pct", config.STEP_UP_CHOICES, doser.step_up_pct, "증량 폭"),
+                ("step_down_pct", config.STEP_DOWN_CHOICES, doser.step_down_pct, "감량 폭")):
+            if key not in body:
+                continue
+            p = body.get(key)
+            if isinstance(p, bool) or not isinstance(p, int) or p not in choices:
+                return _send_json(conn, {"ok": False, "err": "%s 는 %d~%d%% 사이 5%% 단위"
+                                         % (key, choices[0], choices[-1])},
+                                  "400 Bad Request")
+            was_p = getter()
+            new[key] = p
+            if was_p != p:
+                changes.append("%s %d%% -> %d%%" % (label, was_p, p))
+        # 숫자 설정(수조 물량·원액 강도·목표 접근 일수) — 범위 안의 정수만 받는다.
+        _names = {"tank_l": ("수조 물량", "L"), "stock_dkh_500ml": ("원액 강도", "dKH/500mL"),
+                  "approach_days": ("목표 접근", "일")}
+        for key, lo, hi, _d in config.DOSER_NUM_SETTINGS:
+            if key not in body:
+                continue
+            v = body.get(key)
+            if isinstance(v, bool) or not isinstance(v, int) or not (lo <= v <= hi):
+                return _send_json(conn, {"ok": False, "err": "%s 는 %d~%d 사이 정수"
+                                         % (key, lo, hi)}, "400 Bad Request")
+            was_v = doser.num_setting(key)
+            new[key] = v
+            if was_v != v:
+                changes.append("%s %d -> %d %s" % (_names[key][0], was_v, v, _names[key][1]))
+        if "dilution_div" in body:
+            dv = body.get("dilution_div")
+            if isinstance(dv, bool) or not isinstance(dv, int) or dv not in config.DILUTION_CHOICES:
+                return _send_json(conn, {"ok": False, "err": "dilution_div 는 %s 중 하나"
+                                         % "/".join(str(c) for c in config.DILUTION_CHOICES)},
+                                  "400 Bad Request")
+            was_d = doser.dilution_div()
+            new["dilution_div"] = dv
+            if was_d != dv:
+                # ★펌프 동작 시간(lrt)은 건드리지 않는다 — 같은 lrt 가 원액 기준으로 다른 양이 된다.
+                changes.append("희석 농도 1/%d -> 1/%d (lrt 는 그대로)" % (was_d, dv))
         if not changes and new == cur:
             return _send_json(conn, {"ok": True, "msg": "변경 없음"})
         _write_json_file(d + "/doser_config.json", new)
@@ -406,7 +464,11 @@ def _api(conn, method, path, body, query=""):
             # ★사람이 켠 순간을 로그에 남긴다 — 나중에 "왜 도징이 나갔나"를 되짚는 유일한 근거다.
             datalog.log("[설정] 도저 %s (대시보드)" % c)
         archive.snapshot("doser_config")   # 되돌릴 근거를 config-snapshots 에 남긴다
-        return _send_json(conn, {"ok": True, "auto_apply": doser.auto_apply_enabled()})
+        return _send_json(conn, {"ok": True, "auto_apply": doser.auto_apply_enabled(),
+                                 "sens": doser.sens(),
+                                 "dilution_div": doser.dilution_div(),
+                                 "step_up_pct": doser.step_up_pct(),
+                                 "step_down_pct": doser.step_down_pct()})
 
     if path == "/api/devices":
         # ★장치 목록(BT 주소·이름·시계 동기 시각) — 웹 설정이 config.py 값보다 우선한다.

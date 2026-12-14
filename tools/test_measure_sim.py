@@ -1407,9 +1407,46 @@ def run():
     r = doser_calc.compute(7.2030, 0.0, 2000)
     check("하한 근처 미세 감량은 데드밴드가 잡는다(정지로 튀지 않는다)",
           r["new_lrt"] == 2000 and any("데드밴드" in n for n in r["notes"]), r)
+    # ★2026-12-14 사용자 결정: 감량 스텝 제한은 -100%(한 회차에 정지까지 허용, 올포리프는 반응이
+    #   늦어 감량을 끌면 그 사이 넣은 양이 초과를 키운다). 증량 쪽 제한은 기본 +10%(제조사의 주 1회 증량 안내에 맞춤).
+    check("감량 제한 기본값은 100%", config.STEP_DOWN_MAX_FRAC == 1.0, config.STEP_DOWN_MAX_FRAC)
     r = doser_calc.compute(OVER, SLOPE, 3000)
-    check("하한 위 감량은 종전대로 스텝 캡까지만", r["new_lrt"] == 2100, r)
-    r = doser_calc.compute(5.0, 0.0, 20000)
+    check("★하한 위에서도 큰 감량 요구는 그 회차에 정지(0)", r["new_lrt"] == 0
+          and not any("스텝" in n for n in r["notes"]), r)
+    r = doser_calc.compute(OVER, SLOPE, 8000, down_frac=0.5)
+    check("감량 폭을 50% 로 고르면 그 폭까지만 줄인다(8000 -> 4000)", r["new_lrt"] == 4000
+          and any("스텝 -50% 제한" in n for n in r["notes"]), r)
+    r = doser_calc.compute(OVER, SLOPE, 3000, down_frac=0.3)
+    check("감량 폭 30% 는 종전 동작과 같다(3000 -> 2100)", r["new_lrt"] == 2100, r)
+    r = doser_calc.compute(OVER, SLOPE, 2600, down_frac=0.3)
+    check("고른 폭으로 줄인 값이 하한 미만이면 정지(2600 -> 0)", r["new_lrt"] == 0, r)
+    r = doser_calc.compute(config.TARGET_DKH, 3.0 * doser_calc.sens(), 8000)   # 6 -> 3 mL/일 요구
+    check("★30% 를 넘는 감량도 계산값 그대로 적용(8000 -> 4000)", r["new_lrt"] == 4000
+          and not any("스텝" in n for n in r["notes"]), r)
+    r = doser_calc.compute(config.TARGET_DKH, 0.6 * doser_calc.sens(), 8000)   # 6 -> 5.4 mL/일 요구
+    check("작은 감량은 종전과 같다(8000 -> 7200)", r["new_lrt"] == 7200, r)
+    r = doser_calc.compute(5.0, 0.0, 4000)
+    check("★증량은 기본 +10% 까지만(4000 -> 4400)", r["new_lrt"] == 4400
+          and any("스텝 +10% 제한" in n for n in r["notes"]), r)
+    r = doser_calc.compute(5.0, 0.0, 2000)
+    check("★하한(2000)에서도 기본 +10% 증량이 데드밴드에 막히지 않는다(2000 -> 2200)",
+          r["new_lrt"] == 2200, r)
+    r = doser_calc.compute(5.0, 0.0, 4000, up_frac=0.3)
+    check("증량 폭을 30% 로 고르면 종전 동작과 같다(4000 -> 5200)", r["new_lrt"] == 5200
+          and any("스텝 +30% 제한" in n for n in r["notes"]), r)
+    r = doser_calc.compute(5.0, 0.0, 4000, up_frac=0.5)
+    check("증량 폭 50%(4000 -> 6000)", r["new_lrt"] == 6000, r)
+    r = doser_calc.compute(5.0, 0.0, 4000, up_frac=0.15)
+    check("증량 폭 15%(4000 -> 4600)", r["new_lrt"] == 4600
+          and any("스텝 +15% 제한" in n for n in r["notes"]), r)
+    r = doser_calc.compute(OVER, SLOPE, 8000, down_frac=0.45)
+    check("감량 폭 45%(8000 -> 4400)", r["new_lrt"] == 4400
+          and any("스텝 -45% 제한" in n for n in r["notes"]), r)
+    r = doser_calc.compute(OVER, SLOPE, 8000, down_frac=0.05)
+    check("감량 폭 5%(8000 -> 7600)", r["new_lrt"] == 7600, r)
+    r = doser_calc.compute(5.0, 0.0, 20000, up_frac=0.5)
+    check("증량 폭을 넓혀도 상한은 그대로 걸린다", r["new_lrt"] == config.LRT_MAX, r)
+    r = doser_calc.compute(5.0, 0.0, 23000)
     check("상한은 종전대로 걸린다", r["new_lrt"] == config.LRT_MAX
           and any("상한" in n for n in r["notes"]), r)
     r = doser_calc.compute(OVER, SLOPE, 0)
@@ -1465,6 +1502,91 @@ def run():
             _put_cfg(bad)
             check("★불량값(%r)은 켜지 않는다 — 안전측은 '안 넣는 쪽'" % (bad,),
                   doser_calc.auto_apply_enabled() is False, doser_calc.auto_apply_enabled())
+        # 감량 폭(step_down_pct) — 대시보드에서 고르는 값. 2026-12-14 추가.
+        _put_cfg(None)
+        check("감량 폭: 파일이 없으면 기본 100%", doser_calc.step_down_pct() == 100)
+        _put_cfg({"target_dkh": 7.2, "step_down_pct": 50})
+        check("★감량 폭: 파일 값이 기본값을 이긴다(50)", doser_calc.step_down_pct() == 50)
+        _put_cfg({"step_down_pct": 45})
+        check("감량 폭: 5% 단위 값은 다 받는다(45)", doser_calc.step_down_pct() == 45)
+        for bad in ({"step_down_pct": 33}, {"step_down_pct": "50"}, {"step_down_pct": True},
+                    {"step_down_pct": 0}, {"step_down_pct": 105}, "{망가진 json"):
+            _put_cfg(bad)
+            check("감량 폭: 불량값(%r)은 기본 100%% — 감량을 막지 않는 쪽" % (bad,),
+                  doser_calc.step_down_pct() == 100, doser_calc.step_down_pct())
+        # 증량 폭(step_up_pct) — 감량 폭과 같은 규칙, 기본 10%.
+        _put_cfg(None)
+        check("증량 폭: 파일이 없으면 기본 10%", doser_calc.step_up_pct() == 10)
+        _put_cfg({"step_up_pct": 30, "step_down_pct": 70})
+        check("★증량 폭: 파일 값이 기본값을 이긴다(30), 감량 폭과 따로 읽힌다(70)",
+              doser_calc.step_up_pct() == 30 and doser_calc.step_down_pct() == 70)
+        _put_cfg({"step_up_pct": 15})
+        check("증량 폭: 5% 단위 값은 다 받는다(15)", doser_calc.step_up_pct() == 15)
+        for bad in ({"step_up_pct": 12}, {"step_up_pct": "10"}, {"step_up_pct": True},
+                    {"step_up_pct": 0}, {"step_up_pct": 105}):
+            _put_cfg(bad)
+            check("증량 폭: 불량값(%r)은 기본 10%%" % (bad,),
+                  doser_calc.step_up_pct() == 10, doser_calc.step_up_pct())
+        # 희석 농도(dilution_div) — mL/일 <-> lrt 환산이 농도를 따라간다. 2026-12-14 추가.
+        _put_cfg(None)
+        check("희석: 파일이 없으면 기본 1/2", doser_calc.dilution_div() == 2)
+        check("희석 1/2: lrt 2000 = 원액 1.5 mL/일(종전과 같음)",
+              abs(doser_calc.lrt_to_ml_day(2000) - 1.5) < 1e-9
+              and abs(doser_calc.ml_day_to_lrt(1.5) - 2000) < 1e-6)
+        check("희석 1/2: 펌프 범위 1.5~18 mL/일", doser_calc.ml_range() == (1.5, 18.0),
+              doser_calc.ml_range())
+        _put_cfg({"dilution_div": 4})
+        check("★희석 1/4: 같은 lrt 2000 이 원액 0.75 mL/일", doser_calc.dilution_div() == 4
+              and abs(doser_calc.lrt_to_ml_day(2000) - 0.75) < 1e-9)
+        check("★희석 1/4: 원액 1.5 mL/일을 내려면 lrt 4000",
+              abs(doser_calc.ml_day_to_lrt(1.5) - 4000) < 1e-6
+              and doser_calc.plan_lrt(1.5)[0] == 4000)
+        check("희석 1/4: 펌프 범위 0.75~9 mL/일", doser_calc.ml_range() == (0.75, 9.0),
+              doser_calc.ml_range())
+        check("희석 1/4: 범위 밖 수동 설정은 펌프 한계로 잘린다",
+              doser_calc.plan_lrt(12)[0] == config.LRT_MAX
+              and doser_calc.plan_lrt(0.5)[0] == config.LRT_MIN)
+        # 같은 '원액 mL/일' 요구는 농도가 묽을수록 lrt 변화가 크다(2배 묽으면 2배)
+        r4 = doser_calc.compute(config.TARGET_DKH, 0.6 * doser_calc.sens(), 8000, up_frac=1.0)
+        _put_cfg({"dilution_div": 2})
+        r2 = doser_calc.compute(config.TARGET_DKH, 0.6 * doser_calc.sens(), 8000, up_frac=1.0)
+        check("★같은 원액 감량 요구(-0.6 mL/일)가 1/2 에선 -800ms, 1/4 에선 -1600ms",
+              r2["new_lrt"] == 7200 and r4["new_lrt"] == 6400, (r2, r4))
+        _put_cfg({"dilution_div": 8})
+        check("희석 1/8: 펌프 범위 0.375~4.5 mL/일", doser_calc.ml_range() == (0.375, 4.5),
+              doser_calc.ml_range())
+        for bad in ({"dilution_div": 3}, {"dilution_div": "4"}, {"dilution_div": True},
+                    {"dilution_div": 0}, {"dilution_div": 0.25}):
+            _put_cfg(bad)
+            check("희석: 불량값(%r)은 기본 1/2" % (bad,), doser_calc.dilution_div() == 2,
+                  doser_calc.dilution_div())
+        # 수조 물량·원액 강도·목표 접근 일수 — 감도는 강도 ÷ 500 ÷ 물량. 2026-12-14 추가.
+        _put_cfg(None)
+        check("물량 기본 250 L, 원액 강도 기본 2800, 접근 기본 7일",
+              doser_calc.num_setting("tank_l") == 250
+              and doser_calc.num_setting("stock_dkh_500ml") == 2800
+              and doser_calc.num_setting("approach_days") == 7)
+        check("★기본 감도 = 2800/500/250 = 0.0224 dKH/mL", abs(doser_calc.sens() - 0.0224) < 1e-9,
+              doser_calc.sens())
+        _put_cfg({"tank_l": 500})
+        check("물량을 2배로 넣으면 감도는 절반", abs(doser_calc.sens() - 0.0112) < 1e-9, doser_calc.sens())
+        r500 = doser_calc.compute(config.TARGET_DKH, 0.0112, 8000, up_frac=1.0)
+        _put_cfg({"tank_l": 250})
+        r250 = doser_calc.compute(config.TARGET_DKH, 0.0112, 8000, up_frac=1.0)
+        check("★같은 추세 초과(+0.0112/일)에 500 L 는 -1 mL/일, 250 L 는 -0.5 mL/일",
+              r500["delta_ml"] == -1.0 and r250["delta_ml"] == -0.5, (r500, r250))
+        _put_cfg({"stock_dkh_500ml": 1400})
+        check("원액 강도를 절반으로 넣으면 감도도 절반", abs(doser_calc.sens() - 0.0112) < 1e-9)
+        _put_cfg({"approach_days": 14})
+        r14 = doser_calc.compute(config.TARGET_DKH - 0.14, 0.0, 8000)
+        _put_cfg(None)
+        r7 = doser_calc.compute(config.TARGET_DKH - 0.14, 0.0, 8000)
+        check("접근 일수를 늘리면 원하는 속도가 그만큼 느려진다(0.14 오차: 7일 0.02/일, 14일 0.01/일)",
+              r7["desired_rate"] == 0.02 and r14["desired_rate"] == 0.01, (r7, r14))
+        for bad in ({"tank_l": 5}, {"tank_l": 250.5}, {"tank_l": "250"}, {"tank_l": True},
+                    {"tank_l": 99999}):
+            _put_cfg(bad)
+            check("물량: 불량값(%r)은 기본 250" % (bad,), doser_calc.num_setting("tank_l") == 250)
         _put_cfg(None)
     finally:
         config.AUTO_APPLY = saved_auto

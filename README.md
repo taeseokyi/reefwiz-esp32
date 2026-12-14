@@ -975,9 +975,9 @@ docs/                ← PC 전용(문서 그림)
 | `/api/ver` | GET | **한 줄 text/plain** — `ReefWiz Controller C-1 v1.0.0 #A1B2C3`. 측정기·도징기의 `ver` 명령에 대응하는 HTTP 창구(제어기는 시리얼 명령을 받지 않는다). 파싱 없이 그대로 비교·기록한다 |
 | `/api/version` | GET | 장비명·모델·시리얼·펌웨어 판·빌드 스탬프·런타임·가동시간(`version.info`). **GET 전용**이다 — 버전은 배포로만 바뀌며, 웹에서 고칠 수 있으면 표시가 거짓이 된다. 요약은 `/api/ops/status` 의 `version` 에도 실린다 |
 | `/api/dkh` | GET | `{"dkh": 7.701}` — 마지막 줄의 **수조 dKH(tank_kh)**. 원본 dkh_server.read_last_dkh 와 동일하게 0.0=에러·음수=미평탄 표식을 그대로 통과시킨다. ★반드시 `dkh_dat` 파서 경유(날짜 컬럼 때문에 위치 인덱싱은 ref_kh 를 집는다) |
-| `/api/override` | GET/POST | 도징량 수동 설정 `{"ml_day": 0 또는 1.5~18}` — POST 시 id 부여·즉시 적용 |
+| `/api/override` | GET/POST | 도징량 수동 설정 `{"ml_day": 0 또는 펌프 범위}`(원액 mL/일 — 희석 1/2 이면 1.5~18, 1/4 는 0.75~9, 1/8 은 0.375~4.5) — POST 시 id 부여·즉시 적용 |
 | `/api/override/state` | GET | 마지막 적용 id/시각 |
-| `/api/config` | GET/POST | `{"target_dkh": 6.0~9.0}` |
+| `/api/config` | GET/POST | 도저 설정 — `{"target_dkh": 6.0~9.0}` · `{"auto_apply": true\|false}` · `{"step_up_pct": N}`(증량 1회 최대 폭 %, 기본 10) · `{"step_down_pct": N}`(감량 1회 최대 폭 %, 기본 100 = 한 회차에 정지까지) — N 은 5\~100 사이 5 단위 · `{"dilution_div": 2\|4\|8}`(통의 희석 농도 분모, 기본 2) · `{"tank_l": 20~5000}`(수조 물량 L, 기본 250) · `{"stock_dkh_500ml": 100~20000}`(원액 강도 = 제품 표기 "500 mL 당 dKH", 기본 2800) · `{"approach_days": 1~30}`(목표 접근 일수, 기본 7). 감도 = 원액 강도 ÷ 500 ÷ 수조 물량이며 GET 의 `sens` 로 확인한다. 키별로 따로 저장되어 한 키만 보내도 나머지는 그대로다 |
 | `/api/ph_cal` | GET/POST | 한나 pH 보정(표시 전용) |
 | `/api/devices` | GET/POST | 장치 목록 — POST `{"devices":[{"kind":"meas","name":"…","addr":"98:DA:…"},{"kind":"doser","name":"…","addr":"…","sync_hours":[0,12]}, …]}`. MAC 형식 자동 변환, 빈 주소=미설정. 순서가 id 를 정한다(측정기=`meas`, 첫 도저=`doser`(기본), 다음=`doser2`…). `config.BIND_ADDR_*` 보다 우선. ★2026-08-21 에 종전 `/api/bt` 를 대체 |
 | `/api/schedule` | GET/POST | 측정 회차 — POST `{"measure_hours":[5,13,21],"doser_slot_hour":13}`. 최소 간격 2h(원형)·최대 12개·조정 회차 포함 검증. 경고는 200 응답의 `warn` 필드 |
