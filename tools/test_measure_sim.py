@@ -563,6 +563,7 @@ def run():
     data_dir = tempfile.mkdtemp(prefix="reefwiz_test_")
     import config
     _shrink_config(config, data_dir)
+    config.DILUTION = 0.5       # 이 파일의 도저 시험은 1/2 통 기준(출고 기본 1/1 은 J 절에서 확인)
     import datalog
     import measure
     import ops
@@ -1529,6 +1530,51 @@ def run():
                   doser_calc.step_up_pct() == 10, doser_calc.step_up_pct())
         # 희석 농도(dilution_div) — mL/일 <-> lrt 환산이 농도를 따라간다. 2026-12-14 추가.
         _put_cfg(None)
+        # ★출고 기본은 1/1(v1.13.1). 이 파일의 시험들은 1/2 통 기준으로 쓰여 있어 시작할 때
+        #   config.DILUTION 을 0.5 로 맞춰 두고 돌린다 — 출고 기본은 여기서 따로 확인한다.
+        _src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "config.py"),
+                    encoding="utf-8").read()
+        check("★출고 기본 희석 농도는 1/1 (config.py DILUTION = 1.0)", "\nDILUTION = 1.0 " in _src)
+        _saved_dil = config.DILUTION
+        config.DILUTION = 1.0
+        check("희석 1/1(기본): lrt 2000 = 원액 3 mL/일, 범위 3~36",
+              doser_calc.dilution_div() == 1 and abs(doser_calc.lrt_to_ml_day(2000) - 3.0) < 1e-9
+              and doser_calc.ml_range() == (3.0, 36.0), (doser_calc.dilution_div(), doser_calc.ml_range()))
+        _put_cfg({"dilution_div": 2})
+        check("기본이 1/1 이어도 저장된 1/2 는 그대로 읽는다", doser_calc.dilution_div() == 2)
+        config.DILUTION = _saved_dil
+        _put_cfg({"dilution_div": 1})
+        check("1/1 을 골라 저장할 수 있다", doser_calc.dilution_div() == 1)
+        # 권장값 — 증량 10(200/2000), 감량 100, 접근 7. 농도는 최근 조정 이력으로.
+        _put_cfg({"dilution_div": 2})
+        _hist_saved = doser_calc._read_json(doser_calc.HISTORY_FILE, None)
+        def _put_hist(lrts):
+            doser_calc._write_json(doser_calc.HISTORY_FILE,
+                                   [{"mode": "auto", "lrt_new": v} for v in lrts])
+        _put_hist([0, 2000, 0, 0, 2000, 2600, 3000, 0, 0, 2000])
+        rec, note = doser_calc.recommended()
+        check("권장: 증량 10% · 감량 100% · 접근 7일", rec["step_up_pct"] == 10
+              and rec["step_down_pct"] == 100 and rec["approach_days"] == 7, rec)
+        check("★권장 농도: 10회 중 8회가 정지·최소면 한 단계 묽게(1/2 -> 1/4)",
+              rec["dilution_div"] == 4 and "8회" in note, (rec, note))
+        _put_hist([3000, 4000, 5000, 4000, 3000, 2000, 0, 4000, 5000, 6000])
+        check("권장 농도: 대부분 범위 안이면 지금 농도 그대로", doser_calc.recommended() ==
+              (dict(rec, dilution_div=2), ""), doser_calc.recommended())
+        _put_hist([24000] * 8)
+        check("권장 농도: 펌프 최대에 붙어 있으면 한 단계 진하게(1/2 -> 1/1)",
+              doser_calc.recommended()[0]["dilution_div"] == 1)
+        _put_hist([0, 0, 0])
+        check("권장 농도: 이력이 7회 미만이면 판단하지 않는다",
+              doser_calc.recommended()[0]["dilution_div"] == 2)
+        _put_cfg({"dilution_div": 8})
+        _put_hist([0] * 10)
+        check("권장 농도: 이미 가장 묽으면(1/8) 더 권하지 않는다",
+              doser_calc.recommended()[0]["dilution_div"] == 8)
+        if _hist_saved is None:
+            os.remove(doser_calc.HISTORY_FILE)
+        else:
+            doser_calc._write_json(doser_calc.HISTORY_FILE, _hist_saved)
+        _put_cfg(None)
         check("희석: 파일이 없으면 기본 1/2", doser_calc.dilution_div() == 2)
         check("희석 1/2: lrt 2000 = 원액 1.5 mL/일(종전과 같음)",
               abs(doser_calc.lrt_to_ml_day(2000) - 1.5) < 1e-9
@@ -1555,7 +1601,7 @@ def run():
         _put_cfg({"dilution_div": 8})
         check("희석 1/8: 펌프 범위 0.375~4.5 mL/일", doser_calc.ml_range() == (0.375, 4.5),
               doser_calc.ml_range())
-        for bad in ({"dilution_div": 3}, {"dilution_div": "4"}, {"dilution_div": True},
+        for bad in ({"dilution_div": 3}, {"dilution_div": "4"}, {"dilution_div": False},
                     {"dilution_div": 0}, {"dilution_div": 0.25}):
             _put_cfg(bad)
             check("희석: 불량값(%r)은 기본 1/2" % (bad,), doser_calc.dilution_div() == 2,

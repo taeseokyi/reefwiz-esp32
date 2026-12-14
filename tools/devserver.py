@@ -372,6 +372,30 @@ def _archive_files():
     return out
 
 
+def _recommended(cur):
+    """기기 doser.recommended() 의 거울 — doser 는 기기 전용 모듈을 끌어와 여기서 import 하지 못한다."""
+    up = -(-_cfg.DEADBAND_MS * 100 // _cfg.LRT_MIN)
+    up = min(100, max(5, (up + 4) // 5 * 5))
+    div = cur.get("dilution_div", int(round(1.0 / _cfg.DILUTION)))
+    rec_div, note = div, ""
+    hist = _read(os.path.join(DATA, "doser_history.json"), []) or []
+    runs = [e.get("lrt_new") for e in hist if e.get("mode") in ("advisory", "auto")]
+    runs = [v for v in runs if isinstance(v, int)][-_cfg.RECOMMEND_RUNS:]
+    if len(runs) * 2 >= _cfg.RECOMMEND_RUNS:
+        ch = sorted(_cfg.DILUTION_CHOICES)
+        i = ch.index(div)
+        low = sum(1 for v in runs if v <= _cfg.LRT_MIN)
+        high = sum(1 for v in runs if v >= _cfg.LRT_MAX)
+        if low * 2 >= len(runs) and i + 1 < len(ch):
+            rec_div = ch[i + 1]
+            note = "최근 조정 %d회 중 %d회가 정지·펌프 최소 — 필요량이 펌프 최소보다 작아 보입니다" % (len(runs), low)
+        elif high * 2 >= len(runs) and i > 0:
+            rec_div = ch[i - 1]
+            note = "최근 조정 %d회 중 %d회가 펌프 최대 — 필요량이 펌프 최대보다 커 보입니다" % (len(runs), high)
+    return ({"step_up_pct": up, "step_down_pct": int(round(_cfg.STEP_DOWN_MAX_FRAC * 100)),
+             "approach_days": int(_cfg.APPROACH_DAYS), "dilution_div": rec_div}, note)
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
 
@@ -498,10 +522,20 @@ class Handler(BaseHTTPRequestHandler):
                                               in _cfg.DOSER_NUM_SETTINGS),
                                "sens": cur.get("stock_dkh_500ml", _cfg.STOCK_DKH_500ML) / 500.0
                                        / cur.get("tank_l", _cfg.TANK_L),
-                               "dilution_div": cur.get("dilution_div", 2),
+                               "defaults": dict(
+                                   [(k, d) for k, _lo, _hi, d in _cfg.DOSER_NUM_SETTINGS]
+                                   + [("step_up_pct", int(round(_cfg.STEP_MAX_FRAC * 100))),
+                                      ("step_down_pct", int(round(_cfg.STEP_DOWN_MAX_FRAC * 100))),
+                                      ("dilution_div", int(round(1.0 / _cfg.DILUTION)))]),
+                               "recommended": _recommended(cur)[0],
+                               "recommended_note": _recommended(cur)[1],
+                               "guide": {"start_ml": _cfg.GUIDE_START_ML_100L * cur.get("tank_l", _cfg.TANK_L) / 100.0,
+                                         "weekly_ml": _cfg.GUIDE_WEEKLY_ML_100L * cur.get("tank_l", _cfg.TANK_L) / 100.0,
+                                         "max_ml": _cfg.GUIDE_MAX_ML_100L * cur.get("tank_l", _cfg.TANK_L) / 100.0},
+                               "dilution_div": cur.get("dilution_div", int(round(1.0 / _cfg.DILUTION))),
                                "dilution_choices": list(_cfg.DILUTION_CHOICES),
-                               "ml_min": 3.0 / cur.get("dilution_div", 2),
-                               "ml_max": 36.0 / cur.get("dilution_div", 2),
+                               "ml_min": 3.0 / cur.get("dilution_div", int(round(1.0 / _cfg.DILUTION))),
+                               "ml_max": 36.0 / cur.get("dilution_div", int(round(1.0 / _cfg.DILUTION))),
                                "step_up_pct": cur.get("step_up_pct",
                                                       int(round(_cfg.STEP_MAX_FRAC * 100))),
                                "step_up_choices": list(_cfg.STEP_UP_CHOICES),
@@ -552,7 +586,7 @@ class Handler(BaseHTTPRequestHandler):
         body = self._body()
         if path == "/api/override":
             ml = body.get("ml_day")
-            div = (_read(os.path.join(DATA, "doser_config.json"), {}) or {}).get("dilution_div", 2)
+            div = (_read(os.path.join(DATA, "doser_config.json"), {}) or {}).get("dilution_div", int(round(1.0 / _cfg.DILUTION)))
             lo, hi = 3.0 / div, 36.0 / div
             if not isinstance(ml, (int, float)) or not (ml == 0 or lo <= ml <= hi):
                 return self._json({"ok": False, "err": "0 또는 %g~%gmL/일" % (lo, hi)}, 400)
@@ -593,7 +627,7 @@ class Handler(BaseHTTPRequestHandler):
             if "dilution_div" in body:
                 dv = body.get("dilution_div")
                 if isinstance(dv, bool) or not isinstance(dv, int) or dv not in _cfg.DILUTION_CHOICES:
-                    return self._json({"ok": False, "err": "dilution_div 는 2/4/8 중 하나"}, 400)
+                    return self._json({"ok": False, "err": "dilution_div 는 1/2/4/8 중 하나"}, 400)
                 new_cfg["dilution_div"] = dv
             _write(os.path.join(DATA, "doser_config.json"), new_cfg)
             return self._json({"ok": True,

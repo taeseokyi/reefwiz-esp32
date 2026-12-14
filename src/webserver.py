@@ -319,6 +319,14 @@ def _backup_api(conn, method, path, body):
     return _send_json(conn, {"err": "not found"}, "404 Not Found")
 
 
+def _doser_defaults():
+    d = dict((k, dflt) for k, _lo, _hi, dflt in config.DOSER_NUM_SETTINGS)
+    d["step_up_pct"] = int(round(config.STEP_MAX_FRAC * 100))
+    d["step_down_pct"] = int(round(config.STEP_DOWN_MAX_FRAC * 100))
+    d["dilution_div"] = int(round(1.0 / config.DILUTION))
+    return d
+
+
 def _api(conn, method, path, body, query=""):
     if path.startswith("/api/ops/"):
         return _ops_api(conn, method, path, body, query)
@@ -383,6 +391,16 @@ def _api(conn, method, path, body, query=""):
                                      "limits": dict((k, [lo, hi]) for k, lo, hi, _d
                                                     in config.DOSER_NUM_SETTINGS),
                                      "sens": doser.sens(),
+                                     # 굽혀 있는 기본값 — 화면이 '기본 N' 표시와 바뀐 설정 강조에 쓴다
+                                     "defaults": _doser_defaults(),
+                                     # 권장값(증량·감량 폭, 접근 일수, 농도)과 농도 권장 사유,
+                                     # 수조 물량에 맞춘 제조사 안내량(원액 mL/일)
+                                     "recommended": doser.recommended()[0],
+                                     "recommended_note": doser.recommended()[1],
+                                     "guide": dict((k, v * doser.num_setting("tank_l") / 100.0)
+                                                   for k, v in (("start_ml", config.GUIDE_START_ML_100L),
+                                                                ("weekly_ml", config.GUIDE_WEEKLY_ML_100L),
+                                                                ("max_ml", config.GUIDE_MAX_ML_100L))),
                                      "dilution_div": doser.dilution_div(),
                                      "dilution_choices": list(config.DILUTION_CHOICES),
                                      "ml_min": doser.ml_range()[0],

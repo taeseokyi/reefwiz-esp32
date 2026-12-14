@@ -85,6 +85,35 @@ def sens():
     return num_setting("stock_dkh_500ml") / 500.0 / num_setting("tank_l")
 
 
+def recommended():
+    """권장 설정 — (값 dict, 농도 권장 사유). 사용자가 넣는 것은 수조 물량·원액 강도·통의 농도이고,
+    나머지는 여기서 정한다.
+    - 증량 폭: 펌프 최소 동작 시간에서도 데드밴드를 넘는 가장 작은 5% 단위(200/2000 -> 10%).
+      제조사 안내(주 1회 증량)에 가장 가깝게, 그러나 증량이 막히지 않게.
+    - 감량 폭 100%, 접근 일수 7 — 굽혀 있는 기본값.
+    - 희석 농도: 최근 조정의 절반 이상이 정지·펌프 최소면 필요량이 펌프 최소보다 작다는 뜻이라
+      한 단계 묽게, 절반 이상이 펌프 최대면 한 단계 진하게. 아니면 지금 농도."""
+    up = -(-config.DEADBAND_MS * 100 // config.LRT_MIN)
+    up = min(100, max(5, (up + 4) // 5 * 5))
+    div = dilution_div()
+    rec_div, note = div, ""
+    runs = [e.get("lrt_new") for e in load_history() if e.get("mode") in ("advisory", "auto")]
+    runs = [v for v in runs if isinstance(v, int)][-config.RECOMMEND_RUNS:]
+    if len(runs) * 2 >= config.RECOMMEND_RUNS:
+        ch = sorted(config.DILUTION_CHOICES)
+        i = ch.index(div)
+        low = sum(1 for v in runs if v <= config.LRT_MIN)
+        high = sum(1 for v in runs if v >= config.LRT_MAX)
+        if low * 2 >= len(runs) and i + 1 < len(ch):
+            rec_div = ch[i + 1]
+            note = "최근 조정 %d회 중 %d회가 정지·펌프 최소 — 필요량이 펌프 최소보다 작아 보입니다" % (len(runs), low)
+        elif high * 2 >= len(runs) and i > 0:
+            rec_div = ch[i - 1]
+            note = "최근 조정 %d회 중 %d회가 펌프 최대 — 필요량이 펌프 최대보다 커 보입니다" % (len(runs), high)
+    return ({"step_up_pct": up, "step_down_pct": int(round(config.STEP_DOWN_MAX_FRAC * 100)),
+             "approach_days": int(config.APPROACH_DAYS), "dilution_div": rec_div}, note)
+
+
 def lrt_to_ml_day(lrt_ms):
     return lrt_ms / config.MS_PER_ML * config.DOSES_PER_DAY / dilution_div()
 
