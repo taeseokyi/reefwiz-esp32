@@ -392,8 +392,13 @@ def _recommended(cur):
         elif high * 2 >= len(runs) and i > 0:
             rec_div = ch[i - 1]
             note = "최근 조정 %d회 중 %d회가 펌프 최대 — 필요량이 펌프 최대보다 커 보입니다" % (len(runs), high)
-    return ({"step_up_pct": up, "step_down_pct": int(round(_cfg.STEP_DOWN_MAX_FRAC * 100)),
-             "approach_days": int(_cfg.APPROACH_DAYS), "dilution_div": rec_div}, note)
+    rec = {"step_up_pct": up, "step_down_pct": int(round(_cfg.STEP_DOWN_MAX_FRAC * 100)),
+             "approach_days": int(_cfg.APPROACH_DAYS)}
+    # ★농도는 이력에서 권할 이유가 나왔을 때만 넣는다 — 이유 없이 '지금 농도'를 권장이라 돌려주면
+    #   화면이 무엇을 골라도 '권장'이라고 적는다(v1.13.1 의 버그). 없으면 화면은 기본값과 비교한다.
+    if note:
+        rec["dilution_div"] = rec_div
+    return rec, note
 
 
 class Handler(BaseHTTPRequestHandler):

@@ -1558,18 +1558,19 @@ def run():
         check("★권장 농도: 10회 중 8회가 정지·최소면 한 단계 묽게(1/2 -> 1/4)",
               rec["dilution_div"] == 4 and "8회" in note, (rec, note))
         _put_hist([3000, 4000, 5000, 4000, 3000, 2000, 0, 4000, 5000, 6000])
-        check("권장 농도: 대부분 범위 안이면 지금 농도 그대로", doser_calc.recommended() ==
-              (dict(rec, dilution_div=2), ""), doser_calc.recommended())
+        _r2 = doser_calc.recommended()
+        check("★권장 농도: 대부분 범위 안이면 농도를 권하지 않는다(키 없음 — 화면은 기본과 비교)",
+              "dilution_div" not in _r2[0] and _r2[1] == "" and _r2[0]["step_up_pct"] == 10, _r2)
         _put_hist([24000] * 8)
         check("권장 농도: 펌프 최대에 붙어 있으면 한 단계 진하게(1/2 -> 1/1)",
               doser_calc.recommended()[0]["dilution_div"] == 1)
         _put_hist([0, 0, 0])
         check("권장 농도: 이력이 7회 미만이면 판단하지 않는다",
-              doser_calc.recommended()[0]["dilution_div"] == 2)
+              "dilution_div" not in doser_calc.recommended()[0])
         _put_cfg({"dilution_div": 8})
         _put_hist([0] * 10)
         check("권장 농도: 이미 가장 묽으면(1/8) 더 권하지 않는다",
-              doser_calc.recommended()[0]["dilution_div"] == 8)
+              "dilution_div" not in doser_calc.recommended()[0])
         if _hist_saved is None:
             os.remove(doser_calc.HISTORY_FILE)
         else:

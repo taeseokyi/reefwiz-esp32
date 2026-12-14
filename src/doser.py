@@ -92,7 +92,7 @@ def recommended():
       제조사 안내(주 1회 증량)에 가장 가깝게, 그러나 증량이 막히지 않게.
     - 감량 폭 100%, 접근 일수 7 — 굽혀 있는 기본값.
     - 희석 농도: 최근 조정의 절반 이상이 정지·펌프 최소면 필요량이 펌프 최소보다 작다는 뜻이라
-      한 단계 묽게, 절반 이상이 펌프 최대면 한 단계 진하게. 아니면 지금 농도."""
+      한 단계 묽게, 절반 이상이 펌프 최대면 한 단계 진하게. 둘 다 아니면 농도는 권하지 않는다(키 없음)."""
     up = -(-config.DEADBAND_MS * 100 // config.LRT_MIN)
     up = min(100, max(5, (up + 4) // 5 * 5))
     div = dilution_div()
@@ -110,8 +110,13 @@ def recommended():
         elif high * 2 >= len(runs) and i > 0:
             rec_div = ch[i - 1]
             note = "최근 조정 %d회 중 %d회가 펌프 최대 — 필요량이 펌프 최대보다 커 보입니다" % (len(runs), high)
-    return ({"step_up_pct": up, "step_down_pct": int(round(config.STEP_DOWN_MAX_FRAC * 100)),
-             "approach_days": int(config.APPROACH_DAYS), "dilution_div": rec_div}, note)
+    rec = {"step_up_pct": up, "step_down_pct": int(round(config.STEP_DOWN_MAX_FRAC * 100)),
+             "approach_days": int(config.APPROACH_DAYS)}
+    # ★농도는 이력에서 권할 이유가 나왔을 때만 넣는다 — 이유 없이 '지금 농도'를 권장이라 돌려주면
+    #   화면이 무엇을 골라도 '권장'이라고 적는다(v1.13.1 의 버그). 없으면 화면은 기본값과 비교한다.
+    if note:
+        rec["dilution_div"] = rec_div
+    return rec, note
 
 
 def lrt_to_ml_day(lrt_ms):
