@@ -139,6 +139,7 @@ BT 연결         현재 대상 · 마지막 응답 확인 · RF 이벤트 · ST
 | **장비 상태 표시** | 측정 중 / 조치 작업 / BT 동결 / 에러 래치 / 액체 위치 불명 / **측정 보류** / 대기(Idle)를 페이지 맨 위에 색과 함께 한 줄로. 위 표 참조 | 웹 |
 | **명령 콘솔** | 에러 후 수동 정리의 핵심 — 링크 회복(ensure_link 자동) 후 직접 명령으로 정리. 모터 명령(mXf/b:N)은 '[모터N] 완료'까지 대기, 일반 명령은 지정 시간 응답 수집. 복구 순서 빠른 버튼(status/airoff/ton/배출/KCl) + 응답 이력 표시. 전량 로깅 | 웹 |
 | **즉시 측정 / 참조 교정** | 실패 회차 재시도, calref(ref dKH 역산 — 수조 실측 dKH 입력란·버튼, 원본 `--setref` 상당) | 웹 |
+| **카모어 X4 펌프** | `/kamoer.html` — 채널별 자동 투입(켜짐·하루 투입량·횟수·시간대·주기)·수동 투입·유량 보정·통 잔량, 화학 간섭 방지, 24시간 온도(2026-12-31). 쓰기 직전에 다시 읽어 앱에서 바뀐 값이 있으면 중단하고, 저장 뒤 되읽어 다른 채널까지 대조한다. 규약·근거는 [docs/kamoer-x4.md](docs/kamoer-x4.md) | 웹 |
 | **기준(ref) 나이·한나 확인** | 기준값을 언제 교정했고 며칠 지났는지를 대시보드 `기준(ref)` 카드와 정비페이지에 같은 문구로 보인다(2026-12-31). 한나로 재서 오차가 없었으면 `한나 확인 — 오차 없음` 에 잰 날짜를 넣어 **재교정 없이** 경과일을 다시 센다(기준값·EEPROM·펌프는 그대로, 취소 가능). 60일째부터 `한나 확인 권장`. 최근 측정이 쓴 ref 가 기록과 다르면(콘솔 `setref`, 교정 중단) `기록과 다름 · 교정 시각 불명`. 기록은 `/data/ref_cal.json` 이고 설정 백업에는 넣지 않는다 — 실제 값은 측정기 EEPROM 에 있다 | 웹 |
 | **도저 권고 미리보기** | 장비를 만지지 않고 지금 데이터로 나올 권고만 계산(원본 `doser_adjust --dry-run`) | 웹 |
 | **주변 장치 검색** | `AT+INQ` 로 주변 BT 장치의 **주소**를 훑는다(작업 `bt_scan`, 정비페이지 → BT 연결 → 장치 목록 → '🔍 주변 장치 검색'). 새 도징기·에어 분배기를 등록하려면 그 HC-06 주소를 알아야 하는데, 실장된 기기로 알아낼 방법이 이것뿐이다(종전에는 PC 에 HC-05 를 따로 물려야 했다). ★★**조회 전에 `AT+RESET` 을 하면 안 된다**(2026-08-30 실측 — 첫 구현이 그래서 실패했다): 소프트 리셋으로 AT 모드에 부팅하면 `AT+STATE?` 가 `INITIALIZED` 에서 멈추고 `AT+INIT` 이 늘 `ERROR:(17)`, `AT+INQ` 는 `ERROR:(1F)` 로 거부된다(ROLE/CMODE/CLASS/IAC/RMAAD 조합을 다 바꿔도 동일). KEY↑ 로 들어가 **리셋 없이** 바로 조회하면 그대로 된다 — 벤치 도구 `hc05_cmode1.scan()` 이 쓰던 절차다. **연결도 끊기지 않는다**('연결 중이라 조회가 안 된다'는 틀린 가정이었다). 약 40초 걸리며 측정 중·모터 구동 중에는 거부한다. ★**지금 HC-05 가 붙어 있는 장비는 결과에 나오지 않는다** — 연결 중인 상대는 조회에 응답하지 않는다(2026-08-30 확인: 같은 기기가 한 패스에서는 잡히고 다음 패스에서는 빠졌는데, 그 사이 바인드 대상에 자동 연결된 것이 원인이었다). 결과 끝에 그 사실을 붙여 준다 — 안 적으면 '장비가 사라졌다'로 읽혀 멀쩡한 배선을 의심하게 된다. ★**`CMODE=1` 은 쓰지 않는다**: 벤치 도구가 조회 전에 그걸 넣길래 따라 했다가, 연속 검색이 도는 몇 분 동안 모듈이 **검색 중 발견한 장비에 실제로 붙어 버렸다**(2026-08-30). `CMODE=0`(바인드 주소 전용)으로도 조회가 그대로 된다 — 앞서 CMODE=0 에서 났던 `ERROR:(1F)` 는 CMODE 탓이 아니라 `AT+RESET` 탓이었다. 조회 내내 `CMODE=0` 을 유지하고, 빠져나갈 때 한 번 더 못 박는다. 이미 등록된 주소에는 장치 이름을 붙여 보여 준다 | 웹 |
@@ -925,6 +926,7 @@ src/
   webota.py          원격 배포·파일 관리 서버 — mpy-webota vendored(원본에서 고친다)
   webota_boot.py     배포 적용·롤백·확인 — mpy-webota vendored
   app.py             WiFi/NTP/스케줄 루프 + 조치 작업 실행 (작업 스케줄러 + dkh_server 폴러 대체)
+  kamoer.py          카모어 X4 도징 펌프 조회·설정 (Modbus over TCP, 별도 스레드)
   refcal.py          기준(ref) 값의 나이 — 교정 기록·한나 확인·경고 판정(두 화면 공용)
   schedule.py        측정 회차·도저 조정 회차 (파일 우선·config 폴백, 검증·회차 판정)
   devices.py         장치 레지스트리 — 측정기 1대 + 도징기 N대(주소·이름·시계 동기 시각)
@@ -943,6 +945,7 @@ src/
 www/                 ← 기기의 /www 와 1:1 (폴더째 올라간다)
   index.html         대시보드 ★ — 원본 docs/index.html 이식본(경도·pH 그래프·도저 카드)
   ops.html           정비·조치 페이지 (외부 의존 없음)
+  kamoer.html        카모어 X4 도징 펌프 조회·설정
   vendor/
     chart.umd.min.js Chart.js — 기기에는 gzip(.gz)으로 올린다(deploy.py 가 압축)
   icons/icon-192.png PWA 아이콘
@@ -955,7 +958,9 @@ tools/               ← PC 전용. 기기에 올라가지 않는다
   backup.py          PC 쪽 백업 — LAN(--http) 또는 USB 케이블(--usb) 로 전체 내려받기
   devserver.py       개발용 스텁 서버 — 스케줄·장치·백업/복원은 기기 코드를 그대로 import
   firmware_sim.py    장비 펌웨어 시뮬레이터(원본 bin/ 그대로 — TCP 로 프로토콜 재현)
-  test_measure_sim.py 측정·조치·관리·스케줄·시각 173체크 (하드웨어 불요)
+  test_all.py        아래 테스트 전부를 동시에 (약 1분)
+  test_measure_sim.py 측정·조치·관리·스케줄·시각 (하드웨어 불요)
+  test_kamoer_web.py 카모어 조회·설정 — 가짜 펌프 상대
   test_archive.py    아카이브·백업/복원 단위 검증(42체크, 하드웨어 불요)
 firmware/            ← PC 전용(esptool 로 굽는다)
   ESP32_GENERIC_S3-SPIRAM_OCT-20260406-v1.28.0.bin   공식 배포본 그대로(수정 없음)
@@ -981,6 +986,10 @@ docs/                ← PC 전용(문서 그림)
 | `/api/override/state` | GET | 마지막 적용 id/시각 |
 | `/api/config` | GET/POST | 도저 설정 — `{"target_dkh": 6.0~9.0}` · `{"auto_apply": true\|false}` · `{"step_up_pct": N}`(증량 1회 최대 폭 %, 기본 10) · `{"step_down_pct": N}`(감량 1회 최대 폭 %, 기본 100 = 한 회차에 정지까지) — N 은 5\~100 사이 5 단위 · `{"dilution_div": 1\|2\|4\|8}`(통의 희석 농도 분모, 기본 1 = 원액 그대로) · `{"tank_l": 20~5000}`(수조 물량 L, 기본 250) · `{"stock_dkh_500ml": 100~20000}`(원액 강도 = 제품 표기 "500 mL 당 dKH", 기본 2800) · `{"approach_days": 1~30}`(목표 접근 일수, 기본 7). 감도 = 원액 강도 ÷ 500 ÷ 수조 물량이며 GET 의 `sens` 로 확인한다. 키별로 따로 저장되어 한 키만 보내도 나머지는 그대로다 |
 | `/api/ph_cal` | GET/POST | 한나 pH 보정(표시 전용) |
+| `/api/kamoer` | GET | 카모어 X4 의 마지막 조회 결과·진행 상태·접속 설정. 펌프를 기다리지 않는다 |
+| `/api/kamoer/dose` \| `/calrun` \| `/calsave` \| `/stop` | POST | 수동 투입 `{ch,ml}`(1~100, 정수) / 보정 운전 `{ch,secs}`(1~60) / 받은 양으로 보정값 저장 `{ch,ml}` / 네 채널 정지(언제든 받는다) |
+| `/api/kamoer/chem` \| `/bottle` | POST | 화학 간섭 방지 시간 `{base:[4],new:[4]}`(분, 합 55 이하) / 통 가득 채움 `{ch,ml}` |
+| `/api/kamoer/refresh` \| `/set` \| `/config` | POST | 새로 읽기 / 채널 설정 `{"ch":0~3,"base":화면이 본 값,"new":바꿀 값}`(`on·ml·times·start·end·cycle·days`) / 주소·채널 이름. 결과는 `GET /api/kamoer` 폴링 |
 | `/api/ref_cal` | GET | 기준(ref) 교정·한나 확인 시각과 경과일 — `{ref_kh, cal_at, check_day, days, due, warn, warn_days, short, long}`. `/api/ops/status` 의 `ref_cal` 과 같은 값 |
 | `/api/devices` | GET/POST | 장치 목록 — POST `{"devices":[{"kind":"meas","name":"…","addr":"98:DA:…"},{"kind":"doser","name":"…","addr":"…","sync_hours":[0,12]}, …]}`. MAC 형식 자동 변환, 빈 주소=미설정. 순서가 id 를 정한다(측정기=`meas`, 첫 도저=`doser`(기본), 다음=`doser2`…). `config.BIND_ADDR_*` 보다 우선. ★2026-08-21 에 종전 `/api/bt` 를 대체 |
 | `/api/schedule` | GET/POST | 측정 회차 — POST `{"measure_hours":[5,13,21],"doser_slot_hour":13}`. 최소 간격 2h(원형)·최대 12개·조정 회차 포함 검증. 경고는 200 응답의 `warn` 필드 |
@@ -1023,7 +1032,8 @@ python3 tools/devserver.py --seed --port 8123   # 저장소 docs/ 실물 JSON �
 (판정 로직은 원본 값 그대로의 코드가 돈다).
 
 ```bash
-python3 tools/test_measure_sim.py     # 측정 시퀀스·조치·관리·스케줄·시각 173체크
+python3 tools/test_all.py             # 하드웨어 없는 테스트 전부를 동시에(약 1분)
+python3 tools/test_measure_sim.py     # 측정 시퀀스·조치·관리·스케줄·시각만
 python3 tools/test_archive.py         # 장기 저장소·백업/복원 42체크(수초)
 ```
 

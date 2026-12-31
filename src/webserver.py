@@ -32,6 +32,7 @@ import config
 import datalog
 import devices
 import doser
+import kamoer
 import link
 import ops
 import rwtime
@@ -39,6 +40,8 @@ import schedule
 import state
 import version
 import wifinet
+
+kamoer.log = lambda msg: datalog.log(msg)      # 펌프 기록도 measure_kh.log 에 남는다
 
 DATA_FILES = {"dkh.dat", "dkh_series.json", "dkh_latest.json",
               "doser_history.json", "doser_override.json", "doser_override_state.json",
@@ -338,6 +341,10 @@ def _api(conn, method, path, body, query=""):
         return _backup_api(conn, method, path, body)
     if path.startswith("/api/wifi"):
         return _wifi_api(conn, method, path, body)
+    if path.startswith("/api/kamoer"):           # 펌프 통신은 별도 스레드 — 여기서 기다리지 않는다
+        out = kamoer.api(method, path, body)
+        return _send_json(conn, out if out is not None else {"err": "not found"},
+                          "200 OK" if out is not None else "404 Not Found")
     if path == "/api/ver":
         # ★한 줄만 — '<이름> v<판> #<개체>'. 측정기·도징기의 `ver` 명령에 대응하는 HTTP 창구다
         #   (제어기는 시리얼 명령을 받는 쪽이 아니라 묻는 쪽이라 그 명령이 없다). /api/version 은

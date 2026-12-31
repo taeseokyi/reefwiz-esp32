@@ -38,7 +38,7 @@ CONFIG_SNAP = "config-snapshots.jsonl"
 # ★schedule.json(측정 회차, 2026-08-21) 도 복원 대상이다 — 회차가 기본값으로 돌아가면
 #   측정 시각이 조용히 바뀐다.
 CONFIG_FILES = ("doser_config.json", "doser_override.json", "ph_cal.json",
-                "devices.json", "schedule.json", "bt.json")
+                "devices.json", "schedule.json", "kamoer.json", "bt.json")
 
 
 def _dir():
@@ -265,6 +265,9 @@ def _validate(name, val):
         elif name == "schedule.json":
             import schedule
             return schedule.validate(val)
+        elif name == "kamoer.json":
+            import kamoer
+            return kamoer.validate(val)
         elif name == "doser_override.json":
             ml = val.get("ml_day")
             if ml is None:

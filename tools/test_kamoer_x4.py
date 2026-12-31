@@ -173,6 +173,14 @@ class FakePump:
                 self.hold[addr + i] = payload[2 * i] << 8 | payload[2 * i + 1]
             self.writes += 1
             out = bytes([1, fc]) + rest
+        elif fc == 6:
+            self.hold[addr] = n
+            self.writes += 1
+            out = bytes([1, fc]) + rest
+        elif fc == 5:
+            self.coil[addr] = 1 if n else 0
+            self.writes += 1
+            out = bytes([1, fc]) + rest
         elif fc == 15:
             for i in range(n):
                 self.coil[addr + i] = (payload[i // 8] >> (i % 8)) & 1

@@ -21,14 +21,19 @@
      도징기 2대 전환(서명이 같아도 동결되지 않는다), 장치별 시계 동기
   M. 기준(ref) 값의 나이 — 교정 기록·한나 확인·이력에서 채우기·경고 시기
 
-실행:  python3 tools/test_measure_sim.py     (원본과 같은 CPython 3.6+)
+실행:  python3 tools/test_measure_sim.py            네 묶음을 동시에(약 1분)
+       python3 tools/test_measure_sim.py --part 2   한 묶음만
+묶음끼리는 의존하지 않는다 — 각자 프로세스·임시 폴더·포트를 따로 쓴다. 전체는 tools/test_all.py.
 """
+import json as _json
 import os
 import select
 import shutil
 import socket
+import subprocess
 import sys
 import tempfile
+import threading
 import time as _real_time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -511,6 +516,7 @@ def _shrink_config(config, data_dir):
     config.LINK_RETRY_INTERVAL = 0.5
     config.PHASE_MAX_SECS = 60
     config.MEAS_MAX = 40
+    config.MOTOR_DONE_GRACE_SECS = 1
     config.RECONNECT_BACKOFF = (0.2, 0.2, 0.3, 0.3, 0.5)
     config.CLEANUP_RECOVERY_SECS = 2
     config.MOVE_PRECOND_RECOVERY_SECS = 2
@@ -521,6 +527,7 @@ def _shrink_config(config, data_dir):
     config.BT_AT_BOOT_SECS = 0.1
     config.BT_DATA_BOOT_SECS = 0.1
     config.BT_CONNECT_SECS = 4.0
+    config.BT_RESET_WAIT_SECS = 0.3
     config.BT_AT_TIMEOUT = 1.0
     config.SD_ENABLED = False       # 시뮬레이터에는 SD 가 없다(비활성 경로도 함께 검증)
 
@@ -559,7 +566,24 @@ def check(name, cond, detail=""):
         _FAILS.append(name)
 
 
-def run():
+class FakeConn:
+    """webserver 의 send() 만 쓰는 최소 소켓 대역 — 응답 바이트를 모은다."""
+    def __init__(self):
+        self.buf = b""
+
+    def send(self, b):
+        self.buf += b
+        return len(b)
+
+    def body(self):
+        return _json.loads(self.buf.split(b"\r\n\r\n", 1)[1].decode())
+
+
+def _setup():
+    """검증 대상 모듈을 심 위에 올린다 — 모든 묶음이 쓰는 이름을 모듈 전역으로 둔다.
+    (config 를 줄인 **뒤에** import 해야 하므로 파일 머리에서 할 수 없다.)"""
+    global config, datalog, measure, ops, state, dkh_dat, rwtime, webserver
+    global _real_log, expected_dkh
     _install_shims()
     data_dir = tempfile.mkdtemp(prefix="reefwiz_test_")
     import config
@@ -568,12 +592,18 @@ def run():
     import datalog
     import measure
     import ops
-    import state  # noqa: F401
+    import state
+    import dkh_dat
+    import rwtime
+    import webserver
     _real_log = datalog.log                 # 시나리오 F(로그 회전)에서 원본 함수를 되돌려 쓴다
     datalog.log = lambda msg: None          # 콘솔 소음 억제(파일 로그도 생략)
     measure.p = datalog.log
     expected_dkh = DEFAULT_REF_DKH * 10.0 ** (TANK_PH - REF_PH)
+    return data_dir
 
+
+def part_measure(data_dir):
     # ── A. 정상 calkh ──────────────────────────────────────
     print("\n[A] 정상 calkh — 상수 pH, 8회째 평탄 latch")
     sim = FirmwareSim()
@@ -587,8 +617,6 @@ def run():
     lines = datalog.read_dat_lines()
     # ★신형식(날짜 컬럼) — 원본 2026-08-16 반영으로 6필드 → 7필드
     check("dkh.dat 1행 기록(7필드)", len(lines) == 1 and len(lines[0]) == 7, lines)
-    import dkh_dat
-    import rwtime
     row = dkh_dat.parse_parts(lines[0]) if lines else None
     check("날짜 컬럼 = 측정 시작일", row and row["date"] == rwtime.date_str(),
           row and row["date"])
@@ -659,6 +687,8 @@ def run():
     check("해제 후 측정 재개", r is not None and all(v is not None for v in r), r)
     sim.stop()
 
+
+def part_link(data_dir):
     # ── D. 조치 콘솔 — 일반 명령 수집 + 모터 완료 대기 ──
     print("\n[D] 조치 콘솔 — cmd job (status 수집 / 모터 완료 대기 / 완료 누락 감지)")
     sim = FirmwareSim()
@@ -674,7 +704,8 @@ def run():
     ok, msg = ops._job_cmd({"cmd": "m3f:60", "timeout": 5})
     check("모터 완료 대기·성공", ok and "[모터3] 완료" in msg, msg)
     sim.no_done = {"m3f"}
-    ok, msg = ops._job_cmd({"cmd": "m3f:60", "timeout": 5})
+    # 완료 응답이 없으면 (지정 시간+여유)를 재시도만큼 기다린다 — 지정 시간을 짧게 준다
+    ok, msg = ops._job_cmd({"cmd": "m3f:2", "timeout": 5})
     check("완료 누락 → 실패 보고", (not ok) and "성공 불명" in msg, msg)
     _lk_mod.get().target = None
     ok, msg = ops._job_cmd({"cmd": "status", "timeout": 1})
@@ -837,23 +868,15 @@ def run():
     meas_sim.stop()
     doser_sim.stop()
 
+
+def part_admin(data_dir):
+    import link
+    import doser as doser_mod
+    lk = link.get()
+    lk.log = lambda m: None
+
     # ── F. 관리 계층 회귀 — API 계약 / 로그 회전 / 도저 수동 우선 ──
     print("\n[F] 관리 계층 — /api/dkh 값·로그 회전·수동 우선")
-    import json as _json
-    import webserver
-
-    class FakeConn:
-        """webserver 의 send() 만 쓰는 최소 소켓 대역 — 응답 바이트를 모은다."""
-        def __init__(self):
-            self.buf = b""
-
-        def send(self, b):
-            self.buf += b
-            return len(b)
-
-        def body(self):
-            return _json.loads(self.buf.split(b"\r\n\r\n", 1)[1].decode())
-
     # ★위치 인덱싱 회귀: 날짜 컬럼이 붙은 줄에서 parts[4] 는 tank_kh 가 아니라 ref_kh 다.
     #   원본 dkh_server.read_last_dkh 는 tank_kh 를 돌려준다 — 값 자체를 못 박아 둔다.
     with open(datalog.DAT_FILE, "w") as f:
@@ -1472,7 +1495,6 @@ def run():
     #   필요해 급할 때 못 껐다. 여기서 고정하는 것은 **안전측 규칙**이다: 파일이 없거나
     #   깨졌으면 굽힌 기본값(False)으로 떨어져야지, 자동 도징이 켜지면 안 된다.
     print("\n[J] 도저 자동 적용 스위치")
-    import json as _json
     cfg_path = config.DATA_DIR + "/doser_config.json"
 
     def _put_cfg(obj):
@@ -1668,6 +1690,8 @@ def run():
     check("창(window)보다 큰 파일에서도 upto 경계가 지켜진다",
           len(tl) == 5 and tl[-1] == big + "99" and "after" not in tl, tl[-1][-6:] if tl else tl)
 
+
+def part_ref(data_dir):
     # ── M. 기준(ref) 값의 나이 — 교정 기록·한나 확인·과거분 채우기(2026-12-31 v1.14.0) ──
     print("\n[M] 기준(ref) 교정 시각·한나 확인")
     import refcal
@@ -1750,11 +1774,45 @@ def run():
     refcal.record("2026-12-01 05:00:00", 8.2, -7.0, False)
     check("미평탄 교정은 표시한다", "평탄 미도달" in refcal.status(8.2, "2026-12-02")["short"])
 
-    shutil.rmtree(data_dir, ignore_errors=True)
+
+PARTS = (part_measure, part_link, part_admin, part_ref)
+
+
+def run_part(n):
+    data_dir = _setup()
+    try:
+        PARTS[n - 1](data_dir)
+    finally:
+        shutil.rmtree(data_dir, ignore_errors=True)
     print("\n%s — 실패 %d건%s" % ("ALL PASS" if not _FAILS else "FAILURES",
                                   len(_FAILS), (": " + ", ".join(_FAILS)) if _FAILS else ""))
     return 0 if not _FAILS else 1
 
 
+def run_all():
+    """묶음을 동시에 돌리고 출력은 순서대로 보인다. 하나라도 실패·비정상 종료면 1."""
+    procs = [subprocess.Popen([sys.executable, os.path.abspath(__file__), "--part", str(i + 1)],
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+             for i in range(len(PARTS))]
+    outs = [None] * len(procs)
+
+    def drain(i):                      # 파이프가 차서 묶음이 멈추지 않게 각자 읽는다
+        outs[i] = procs[i].communicate()[0].decode("utf-8", "replace")
+    ts = [threading.Thread(target=drain, args=(i,)) for i in range(len(procs))]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    for out in outs:
+        print(out)
+    bad = [i + 1 for i, p in enumerate(procs) if p.returncode]
+    n = sum(o.count("  [PASS] ") + o.count("  [FAIL] ") for o in outs)
+    print("전체 %s — 검사 %d건%s" % ("FAILURES" if bad else "ALL PASS", n,
+                                   (", 실패한 묶음 %s" % bad) if bad else ""))
+    return 1 if bad else 0
+
+
 if __name__ == "__main__":
-    sys.exit(run())
+    if len(sys.argv) == 3 and sys.argv[1] == "--part":
+        sys.exit(run_part(int(sys.argv[2])))
+    sys.exit(run_all())

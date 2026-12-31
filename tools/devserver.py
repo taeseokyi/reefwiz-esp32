@@ -43,6 +43,7 @@ _cfg.ARCHIVE_DIR = os.path.join(DATA, "archive")
 import archive as _archive                         # noqa: E402
 # 버전도 기기 코드를 그대로 쓴다 — 스텁이 문자열을 베껴 두면 화면 검증이 거짓이 된다.
 # (machine 이 없으면 serial 이 'SIM' 이 되어 PC 에서 돌린 스텁임이 화면에 드러난다.)
+import kamoer as _kamoer                           # noqa: E402
 import refcal as _refcal                           # noqa: E402
 import version as _version                         # noqa: E402
 
@@ -471,6 +472,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?")[0]
         query = self.path.split("?")[1] if "?" in self.path else ""
+        if path.startswith("/api/kamoer"):
+            return self._kamoer("GET", path, {})
         if path.startswith("/api/"):
             return self._api_get(path, query)
         name = path.lstrip("/") or "index.html"
@@ -595,9 +598,15 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": False, "msg": "WiFi 설정은 webota 설치 화면(:8266)의 WiFi 카드에서 한다"}, 410)
         self._json({"err": "not found"}, 404)
 
+    def _kamoer(self, method, path, body):
+        out = _kamoer.api(method, path, body)       # 기기 코드 그대로
+        return self._json(out if out is not None else {"err": "not found"}, 200 if out is not None else 404)
+
     def do_POST(self):
         path = self.path.split("?")[0]
         body = self._body()
+        if path.startswith("/api/kamoer"):
+            return self._kamoer("POST", path, body)
         if path == "/api/override":
             ml = body.get("ml_day")
             div = (_read(os.path.join(DATA, "doser_config.json"), {}) or {}).get("dilution_div", int(round(1.0 / _cfg.DILUTION)))
@@ -764,7 +773,18 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--port", type=int, default=8080)
     ap.add_argument("--seed", action="store_true", help="저장소 docs/ 실물 JSON 을 data/ 로 내려받기")
+    ap.add_argument("--pump", metavar="HOST[:PORT]",
+                    help="카모어 화면을 실제 펌프에 붙인다. 안 주면 가짜 펌프(설정을 바꿔도 안전)")
     a = ap.parse_args()
+    if a.pump:
+        host, _, port = a.pump.partition(":")
+        port = int(port or _cfg.KAMOER_PORT)
+    else:
+        from test_kamoer_web import fake_pump
+        host, port = "127.0.0.1", fake_pump().port
+    # 주소는 저장된 kamoer.json 보다 이 선택이 먼저다 — 가짜를 고른 줄 알고 실물에 쓰는 일이 없게
+    _dev_settings = _kamoer.settings
+    _kamoer.settings = lambda: dict(_dev_settings(), host=host, port=port)
     if a.seed:
         seed()
     os.makedirs(DATA, exist_ok=True)

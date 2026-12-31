@@ -215,6 +215,7 @@ FAIL_MAX = 5
 RECONNECT_TRIES = 5
 RECONNECT_BACKOFF = (2, 3, 4, 5, 6)   # HC-05 재페어링 소요(~2-6s) 반영해 원본보다 약간 완만
 SEND_RETRY_MAX = 3
+MOTOR_DONE_GRACE_SECS = 15      # 모터 지정 시간 뒤 '[모터N] 완료' 를 더 기다리는 여유
 KEEPALIVE_SECS = 12             # HC-06 ~20s 무통신 드롭 임계 아래
 MEAS_READ_TIMEOUT = 20
 LINK_PING_TIMEOUT = 3
@@ -285,6 +286,17 @@ CO2_REF_NET_MPH_MAX = -3        # ref 전구간 net <= -3mpH (정상 최저 -1 /
 ADVISORY_RUNS = 2
 AUTO_APPLY = False              # False=권고만(원본 사용자 지시 2026-07-06). 수동 오버라이드는 무관하게 적용
 HISTORY_MAX = 42                # 도저 이력도 14일 정책에 맞춤(자동 1회/일 + 수동 여유. 원본 52)
+
+# ── 카모어 X4 도징 펌프(kamoer.py) ──
+# 주소는 화면에서 바꾸면 /data/kamoer.json 이 우선한다. 아래는 그 파일이 없을 때의 값이다.
+KAMOER_HOST = "192.168.200.36"
+KAMOER_PORT = 8899
+KAMOER_TIMEOUT_S = 3            # 접속·응답 대기(공식 앱과 같다)
+KAMOER_GAP_S = 0.15             # 요청 사이 간격(공식 앱과 같다)
+KAMOER_SAVE_S = 1               # 저장 요청 뒤 되읽기까지
+KAMOER_POLL_S = 1               # 펌프가 도는 동안 끝났는지 보는 간격
+KAMOER_RUN_GRACE_S = 5          # 예정 시간을 이만큼 넘겨도 돌면 정지를 보낸다
+KAMOER_DOSE_MAX_ML = 100        # 수동 투입 한 번의 상한(잘못 친 자릿수 막기 — 펌프 제한이 아니다)
 
 # ── 기준(ref) 확인 주기 ──
 # 마지막 교정 또는 한나 확인 뒤 이만큼 지나면 두 화면에 '한나 확인 권장'을 띄운다(refcal.py).

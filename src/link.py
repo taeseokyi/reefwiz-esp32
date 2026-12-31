@@ -1280,7 +1280,7 @@ class Link:
         m = re.search(r":(\d+)$", cmd)
         duration = int(m.group(1)) if m else 60
         return self.send(cmd, stop_pattern="[모터%d] 완료" % motor_idx,
-                         timeout=duration + 15, keepalive=True)
+                         timeout=duration + config.MOTOR_DONE_GRACE_SECS, keepalive=True)
 
 
 # ── 모듈 싱글턴 ──
