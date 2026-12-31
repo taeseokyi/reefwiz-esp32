@@ -209,6 +209,10 @@ def _ops_api(conn, method, path, body, query):
         ok, msg = ops.set_liquid(body.get("chamber"), body.get("holding"))
         return _send_json(conn, {"ok": ok, "msg": msg})
 
+    if path == "/api/ops/ref_check":            # {"day":"YYYY-MM-DD"} 기록 / {"clear":true} 취소
+        ok, msg = ops.ref_check(body.get("day"), bool(body.get("clear")))
+        return _send_json(conn, {"ok": ok, "msg": msg, "ref_cal": ops.ref_status()})
+
     if path == "/api/ops/hold":
         # 측정 보류(정비 래치) — {"clear":true} 로 해제, {"hours":12|null,"reason":"…"} 로 설정.
         # ★UART 를 만지지 않으므로 job 큐를 거치지 않는다(파일 한 개 쓰기). 측정 중에도
@@ -522,6 +526,9 @@ def _api(conn, method, path, body, query=""):
                                  "measure_hours": schedule.measure_hours(),
                                  "doser_slot_hour": schedule.doser_slot_hour()},
                           "200 OK" if ok else "400 Bad Request")
+
+    if path == "/api/ref_cal":                   # 기준(ref) 교정·확인 시각과 경과일
+        return _send_json(conn, ops.ref_status())
 
     if path == "/api/ph_cal":
         if method == "GET":

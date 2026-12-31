@@ -31,6 +31,7 @@ import link
 import measure
 import netmaint
 import ops
+import refcal
 import rwtime
 import schedule
 import state
@@ -100,6 +101,13 @@ def main():
         st = archive.status()
         print("[archive] %s — %dKB 보관, 플래시 여유 %s KB"
               % (st["dir"], st["bytes"] // 1024, st["free_kb"]))
+    # 기준(ref) 교정 시각 기록이 없으면 dkh.dat 이력에서 한 번 채운다(표시용 — 실패해도 진행).
+    try:
+        at = refcal.backfill()
+        if at:
+            datalog.log("[boot] 기준(ref) 교정 시각을 이력에서 채움 — %s시" % at)
+    except Exception as e:
+        datalog.log("[경고] 기준(ref) 교정 시각 채우기 실패: %r" % e)
     # 상태 LED 준비(평상시 소등) + 부팅 확인 점멸.
     statusled.init()
     statusled.boot_blip()

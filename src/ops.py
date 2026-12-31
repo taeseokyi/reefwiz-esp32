@@ -25,6 +25,7 @@ import devices
 import doser
 import link
 import measure
+import refcal
 import rwtime
 import schedule
 import state
@@ -169,6 +170,24 @@ def set_liquid(chamber, holding):
     return True, "지정됨 — 측정 챔버=%s / 홀딩 챔버=%s" % (chamber, holding)
 
 
+def ref_status():
+    """기준(ref) 값의 나이 — GET /api/ref_cal(대시보드)."""
+    return refcal.status(datalog._read_json(datalog.LATEST_FILE, {}).get("ref_kh"))
+
+
+def ref_check(day=None, clear=False):
+    """한나 확인(오차 없음) 기록·취소 — 파일 하나만 쓴다(장비 통신·EEPROM 변경 없음)."""
+    if state.measuring or state.job_busy:
+        return False, "측정·작업 중에는 바꿀 수 없습니다(끝난 뒤 다시 하세요)"
+    if clear:
+        ok, msg = refcal.clear_check()
+    else:
+        ok, msg = refcal.set_check(day, datalog._read_json(datalog.LATEST_FILE, {}).get("ref_kh"))
+    if ok:
+        datalog.log("[조치] 기준(ref) — " + msg)
+    return ok, msg
+
+
 def request_abort():
     """측정 중단 요청 — 측정 루프가 12초 내 반응, 비상정리(KCl 소크)까지 수행한다.
     에러 표식을 쓰지 않으므로 래치가 걸리지 않는다(다음 회차 정상 진행)."""
@@ -306,6 +325,7 @@ def snapshot():
         "dat_rows": len(lines),
         "last_dat": " ".join(lines[-1]) if lines else None,
         "latest": latest,
+        "ref_cal": refcal.status(latest.get("ref_kh")),
         "last_run": {
             "run_started": last_run.get("run_started"),
             "mode": last_run.get("mode"),

@@ -211,12 +211,23 @@
     (원본 <code>measure_kh_once.py --setref</code>). 한 회차가 통째로 돌아가므로 수 시간 걸리고,
     평탄 미도달이면 결과가 음수 표식으로 기록됩니다.
   </p>
+  <div style="margin:8px 0"><b>기준(ref)</b> <span id="refage" class="dim">—</span></div>
   <div class="row">
     <input id="calref" type="number" step="0.01" min="0.5" max="30"
            placeholder="수조 실측 dKH (0.5~30)" class="grow">
     <button class="bad" id="calrefBtn"
             data-confirm="참조 교정을 시작합니다 — 측정 1회가 통째로 돌고(수 시간) ref dKH 가 EEPROM 에 저장됩니다. 계속?">참조 교정 시작</button>
   </div>
+  <p class="dim" style="margin-top:10px;margin-bottom:4px">
+    한나로 재 보니 <b>오차가 없었다면</b> 교정 대신 잰 날짜만 기록하세요 — 경과일을 그 날부터 다시
+    셉니다. 기준값·EEPROM 은 그대로이고 펌프도 돌지 않습니다. 차이가 났다면 위 <b>참조 교정</b>을 돌리세요.
+  </p>
+  <div class="row">
+    <span class="fld"><label for="refday">한나로 잰 날</label><input id="refday" type="date"></span>
+    <button id="refchkBtn">한나 확인 — 오차 없음</button>
+    <button id="refclrBtn" hidden>확인 취소</button>
+  </div>
+  <div class="msg dim" id="refmsg"></div>
 </div>
 
 <div class="card">
@@ -477,6 +488,20 @@ const liq = (v) => LIQ[v] || v || "—";
 //   검색이 "끝났습니다"로 표시됐다. 기기 시각(now)이 뒤로 가는 응답은 그리지 않는다.
 let _lastNow = "";
 
+// 기준(ref) 값의 나이 — 문구·경고 판정은 기기(refcal.py)가 한다.
+function refAge(c) {
+  if (!c) return "—";
+  return `${c.ref_kh != null ? c.ref_kh + " dKH · " : ""}<span class="${c.warn ? "bad" : ""}">${c.long}</span>`;
+}
+function renderRef(c, now) {
+  if (!c) return;
+  $("#refage").className = "";
+  $("#refage").innerHTML = refAge(c);
+  $("#refclrBtn").hidden = !c.check_day;
+  const d = $("#refday"), today = (now || "").slice(0, 10);
+  if (today) { d.max = today; if (!d.value) d.value = today; }   // 고른 날짜는 덮지 않는다
+}
+
 function render(s) {
   if (s && s.now) {
     if (_lastNow && s.now < _lastNow) return;    // 낡은 응답 — 버린다
@@ -504,12 +529,14 @@ function render(s) {
     b += badge("액체 위치 불명 — 동결", "b-bad");
   if (!b) b = badge("정상 대기", "b-dim");
   $("#badges").innerHTML = b;
+  renderRef(s.ref_cal, s.now);
 
   const rows = [
     // ★어느 기기의 어느 판을 보고 있는지 — 상태 판단의 전제다(상세는 맨 아래 장비 정보 카드).
     ["장비", V.name ? `${V.name} · 펌웨어 v${V.full}` : "—"],
     ["시각", s.now],
     ["마지막 dKH", L.tank_kh != null ? `${L.tank_kh} dKH (ref ${L.ref_kh}, ${L.temp}°C, ${L.date} ${L.hh}시)` : "—"],
+    ["기준(ref)", refAge(s.ref_cal)],
     ["마지막 런", `${R.mode||"—"} · ${R.completed?"완료":"미완료"} · 평탄 tank ${R.tank_flat_n??"—"} / ref ${R.ref_flat_n??"—"} · 판독 ${R.tank_reads}/${R.ref_reads}` +
                   (R.ref_net_mph!=null ? ` · ref net ${R.ref_net_mph}mpH` : "")],
     ["BT 연결", LK.frozen
@@ -1091,6 +1118,21 @@ $("#lrtBtn").onclick = async (ev) => {
   if (!confirm(ev.target.dataset.confirm)) return;
   const r = await jpost("/api/ops/job", {kind:"doser_apply", lrt: Number($("#lrt").value)});
   say($("#dosemsg"), r.msg, r.ok);
+};
+
+$("#refchkBtn").onclick = async () => {
+  const day = $("#refday").value;
+  if (!day) { say($("#refmsg"), "한나로 잰 날짜를 고르세요", false); return; }
+  if (!confirm(`${day} 에 한나로 재서 오차가 없었던 것으로 기록합니다. 계속?`)) return;
+  const r = await jpost("/api/ops/ref_check", {day});
+  say($("#refmsg"), r.msg, r.ok);
+  renderRef(r.ref_cal);
+};
+$("#refclrBtn").onclick = async () => {
+  if (!confirm("한나 확인 기록을 지우고 교정일 기준으로 되돌립니다. 계속?")) return;
+  const r = await jpost("/api/ops/ref_check", {clear: true});
+  say($("#refmsg"), r.msg, r.ok);
+  renderRef(r.ref_cal);
 };
 
 $("#calrefBtn").onclick = async (ev) => {

@@ -85,6 +85,9 @@
   .stat-card .label { display: block; font-size: 0.72rem; color: var(--muted); margin-bottom: 0.3rem; }
   .stat-card .value { display: block; font-size: 1.25rem; font-weight: 700; color: var(--teal-dark); }
   .stat-card .value.not-flat { color: var(--danger); }
+  .stat-card .age { display: block; margin-top: 0.25rem; font-size: 0.7rem; line-height: 1.35;
+                    color: var(--muted); word-break: keep-all; white-space: pre-line; }
+  .stat-card .age.warn { color: var(--danger); font-weight: 600; }
 
   p.updated {
     text-align: center;
@@ -391,7 +394,7 @@
   <main>
     <section class="stats">
       <div class="stat-card"><span class="label">수조 dKH</span><span class="value" id="tankKh">–</span></div>
-      <div class="stat-card"><span class="label">기준(ref)</span><span class="value" id="refKh">–</span></div>
+      <div class="stat-card"><span class="label">기준(ref)</span><span class="value" id="refKh">–</span><span class="age" id="refAge"></span></div>
       <div class="stat-card"><span class="label">온도</span><span class="value" id="temp">–</span></div>
     </section>
     <p class="updated" id="updated">최신값 불러오는 중…</p>
@@ -649,6 +652,17 @@
     .catch(() => {
       document.getElementById("updated").textContent = "최신값을 불러오지 못했습니다";
     });
+
+  // 기준(ref) 이 언제 정해졌고 며칠 묵었나 — 문구·경고 판정은 기기(refcal.py)가 한다.
+  fetch("/api/ref_cal", { cache: "no-store" })
+    .then((r) => r.json())
+    .then((c) => {
+      const el = document.getElementById("refAge");
+      el.textContent = (c.short || "").replace(/ · /g, "\n");   // 좁은 카드 — 항목마다 한 줄
+      el.title = c.long || "";
+      el.classList.toggle("warn", !!c.warn);
+    })
+    .catch(() => {});
 
   fetch("dkh_series.json", { cache: "no-store" })
     .then((r) => r.json())

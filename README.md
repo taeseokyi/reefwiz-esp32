@@ -139,6 +139,7 @@ BT 연결         현재 대상 · 마지막 응답 확인 · RF 이벤트 · ST
 | **장비 상태 표시** | 측정 중 / 조치 작업 / BT 동결 / 에러 래치 / 액체 위치 불명 / **측정 보류** / 대기(Idle)를 페이지 맨 위에 색과 함께 한 줄로. 위 표 참조 | 웹 |
 | **명령 콘솔** | 에러 후 수동 정리의 핵심 — 링크 회복(ensure_link 자동) 후 직접 명령으로 정리. 모터 명령(mXf/b:N)은 '[모터N] 완료'까지 대기, 일반 명령은 지정 시간 응답 수집. 복구 순서 빠른 버튼(status/airoff/ton/배출/KCl) + 응답 이력 표시. 전량 로깅 | 웹 |
 | **즉시 측정 / 참조 교정** | 실패 회차 재시도, calref(ref dKH 역산 — 수조 실측 dKH 입력란·버튼, 원본 `--setref` 상당) | 웹 |
+| **기준(ref) 나이·한나 확인** | 기준값을 언제 교정했고 며칠 지났는지를 대시보드 `기준(ref)` 카드와 정비페이지에 같은 문구로 보인다(2026-12-31). 한나로 재서 오차가 없었으면 `한나 확인 — 오차 없음` 에 잰 날짜를 넣어 **재교정 없이** 경과일을 다시 센다(기준값·EEPROM·펌프는 그대로, 취소 가능). 60일째부터 `한나 확인 권장`. 최근 측정이 쓴 ref 가 기록과 다르면(콘솔 `setref`, 교정 중단) `기록과 다름 · 교정 시각 불명`. 기록은 `/data/ref_cal.json` 이고 설정 백업에는 넣지 않는다 — 실제 값은 측정기 EEPROM 에 있다 | 웹 |
 | **도저 권고 미리보기** | 장비를 만지지 않고 지금 데이터로 나올 권고만 계산(원본 `doser_adjust --dry-run`) | 웹 |
 | **주변 장치 검색** | `AT+INQ` 로 주변 BT 장치의 **주소**를 훑는다(작업 `bt_scan`, 정비페이지 → BT 연결 → 장치 목록 → '🔍 주변 장치 검색'). 새 도징기·에어 분배기를 등록하려면 그 HC-06 주소를 알아야 하는데, 실장된 기기로 알아낼 방법이 이것뿐이다(종전에는 PC 에 HC-05 를 따로 물려야 했다). ★★**조회 전에 `AT+RESET` 을 하면 안 된다**(2026-08-30 실측 — 첫 구현이 그래서 실패했다): 소프트 리셋으로 AT 모드에 부팅하면 `AT+STATE?` 가 `INITIALIZED` 에서 멈추고 `AT+INIT` 이 늘 `ERROR:(17)`, `AT+INQ` 는 `ERROR:(1F)` 로 거부된다(ROLE/CMODE/CLASS/IAC/RMAAD 조합을 다 바꿔도 동일). KEY↑ 로 들어가 **리셋 없이** 바로 조회하면 그대로 된다 — 벤치 도구 `hc05_cmode1.scan()` 이 쓰던 절차다. **연결도 끊기지 않는다**('연결 중이라 조회가 안 된다'는 틀린 가정이었다). 약 40초 걸리며 측정 중·모터 구동 중에는 거부한다. ★**지금 HC-05 가 붙어 있는 장비는 결과에 나오지 않는다** — 연결 중인 상대는 조회에 응답하지 않는다(2026-08-30 확인: 같은 기기가 한 패스에서는 잡히고 다음 패스에서는 빠졌는데, 그 사이 바인드 대상에 자동 연결된 것이 원인이었다). 결과 끝에 그 사실을 붙여 준다 — 안 적으면 '장비가 사라졌다'로 읽혀 멀쩡한 배선을 의심하게 된다. ★**`CMODE=1` 은 쓰지 않는다**: 벤치 도구가 조회 전에 그걸 넣길래 따라 했다가, 연속 검색이 도는 몇 분 동안 모듈이 **검색 중 발견한 장비에 실제로 붙어 버렸다**(2026-08-30). `CMODE=0`(바인드 주소 전용)으로도 조회가 그대로 된다 — 앞서 CMODE=0 에서 났던 `ERROR:(1F)` 는 CMODE 탓이 아니라 `AT+RESET` 탓이었다. 조회 내내 `CMODE=0` 을 유지하고, 빠져나갈 때 한 번 더 못 박는다. 이미 등록된 주소에는 장치 이름을 붙여 보여 준다 | 웹 |
 | **장비 판 조회** | 지금 붙어 있는 장비에 `ver` 을 보내 판을 다시 읽는다(작업 `dev_ver`, 정비페이지 → 장비 정보 → '지금 붙은 장비 다시 조회'). 평소에는 대상에 붙을 때 1회 자동으로 읽어 두므로, 이 버튼은 **장비 펌웨어를 올린 직후** 캐시를 갱신하는 용도다. 대상을 바꾸지 않는다 | 웹 |
@@ -924,6 +925,7 @@ src/
   webota.py          원격 배포·파일 관리 서버 — mpy-webota vendored(원본에서 고친다)
   webota_boot.py     배포 적용·롤백·확인 — mpy-webota vendored
   app.py             WiFi/NTP/스케줄 루프 + 조치 작업 실행 (작업 스케줄러 + dkh_server 폴러 대체)
+  refcal.py          기준(ref) 값의 나이 — 교정 기록·한나 확인·경고 판정(두 화면 공용)
   schedule.py        측정 회차·도저 조정 회차 (파일 우선·config 폴백, 검증·회차 판정)
   devices.py         장치 레지스트리 — 측정기 1대 + 도징기 N대(주소·이름·시계 동기 시각)
   wifinet.py         WiFi 설정·연결·스캔·AP 폴백
@@ -979,12 +981,14 @@ docs/                ← PC 전용(문서 그림)
 | `/api/override/state` | GET | 마지막 적용 id/시각 |
 | `/api/config` | GET/POST | 도저 설정 — `{"target_dkh": 6.0~9.0}` · `{"auto_apply": true\|false}` · `{"step_up_pct": N}`(증량 1회 최대 폭 %, 기본 10) · `{"step_down_pct": N}`(감량 1회 최대 폭 %, 기본 100 = 한 회차에 정지까지) — N 은 5\~100 사이 5 단위 · `{"dilution_div": 1\|2\|4\|8}`(통의 희석 농도 분모, 기본 1 = 원액 그대로) · `{"tank_l": 20~5000}`(수조 물량 L, 기본 250) · `{"stock_dkh_500ml": 100~20000}`(원액 강도 = 제품 표기 "500 mL 당 dKH", 기본 2800) · `{"approach_days": 1~30}`(목표 접근 일수, 기본 7). 감도 = 원액 강도 ÷ 500 ÷ 수조 물량이며 GET 의 `sens` 로 확인한다. 키별로 따로 저장되어 한 키만 보내도 나머지는 그대로다 |
 | `/api/ph_cal` | GET/POST | 한나 pH 보정(표시 전용) |
+| `/api/ref_cal` | GET | 기준(ref) 교정·한나 확인 시각과 경과일 — `{ref_kh, cal_at, check_day, days, due, warn, warn_days, short, long}`. `/api/ops/status` 의 `ref_cal` 과 같은 값 |
 | `/api/devices` | GET/POST | 장치 목록 — POST `{"devices":[{"kind":"meas","name":"…","addr":"98:DA:…"},{"kind":"doser","name":"…","addr":"…","sync_hours":[0,12]}, …]}`. MAC 형식 자동 변환, 빈 주소=미설정. 순서가 id 를 정한다(측정기=`meas`, 첫 도저=`doser`(기본), 다음=`doser2`…). `config.BIND_ADDR_*` 보다 우선. ★2026-08-21 에 종전 `/api/bt` 를 대체 |
 | `/api/schedule` | GET/POST | 측정 회차 — POST `{"measure_hours":[5,13,21],"doser_slot_hour":13}`. 최소 간격 2h(원형)·최대 12개·조정 회차 포함 검증. 경고는 200 응답의 `warn` 필드 |
 | `/api/ops/status` | GET | 상태 종합(측정중·래치·액체위치·마지막런·도저·WiFi·힙) |
 | `/api/ops/log?n=` | GET | measure_kh.log 마지막 n줄 |
 | `/api/ops/result` | GET | 마지막 조치 작업 결과 |
 | `/api/ops/abort` \| `/clear_latch` \| `/liquid` | POST | 즉시 실행 조치 |
+| `/api/ops/ref_check` | POST | 한나 확인 `{"day":"YYYY-MM-DD"}` 기록 / `{"clear":true}` 취소. 장비 통신 없음. 미래·마지막 교정 이전 날짜와 측정 중에는 거절 |
 | `/api/ops/job` | POST | `{"kind": measure\|calref\|cleanup\|cmd\|link\|hc05_reset\|bt_target\|bt_scan\|dev_ver\|doser_query\|doser_apply\|doser_preview\|doser_clock, ...}` |
 | `/api/backup` | GET | 설정 백업 번들 다운로드(`reefwiz-backup.json`) |
 | `/api/files` | GET | `/data`·`/data/archive` 파일 목록(크기 포함) |
@@ -1114,7 +1118,7 @@ YYYY-MM-DD HH ref_pH tank_pH ref_kh tank_kh temp
 
 ## ★측정 용액 접지(solution ground) — pH 톱니 사건(2026-10-09\~11-02)과 해결
 
-> **운용 규칙(필수):** 티타늄 전극을 **pH 측정 챔버 물속**에 두고 **측정기 pH 커넥터 GND** 에 짧게 묶은 뒤, 그 한 점에서 **벽 접지**. 수조에도 티타늄 봉을 넣어 **같은 점**에 묶는다. 이것이 없으면 수조 장비(2선 어댑터·2선 히터)의 누설로 떠 있는 물 전위가 히터 ON/OFF 마다 기준전극 접점에 전류를 흘려 pH 가 +5\~7 mpH 씩 톱니로 튀고, `measure_until_flat` 이 톱니 꼭대기에서만 통과하거나 5400초 상한까지 간다. 그리고 **한 달에 한 번, 참조수·접지·프로브를 손댄 뒤에는 반드시 `calref`** — 참조수 dKH 는 넉 달 사이 8.83 → 8.19 로 내려가 측정값이 0.58 dKH 과대였다. 하드웨어 배선·검증 표·문헌은 원본 저장소 [system-setup.md — 측정 용액 접지](https://github.com/taeseokyi/reefwiz/blob/master/docs/system-setup.md#측정-용액-접지-solution-ground--선택이-아니라-필수)와 [측정 대장 2026-11](https://github.com/taeseokyi/reefwiz/blob/master/docs/measurement-ledger.md).
+> **운용 규칙(필수):** 티타늄 전극을 **pH 측정 챔버 물속**에 두고 **측정기 pH 커넥터 GND** 에 짧게 묶은 뒤, 그 한 점에서 **벽 접지**. 수조에도 티타늄 봉을 넣어 **같은 점**에 묶는다. 이것이 없으면 수조 장비(2선 어댑터·2선 히터)의 누설로 떠 있는 물 전위가 히터 ON/OFF 마다 기준전극 접점에 전류를 흘려 pH 가 +5\~7 mpH 씩 톱니로 튀고, `measure_until_flat` 이 톱니 꼭대기에서만 통과하거나 5400초 상한까지 간다. 그리고 **60일마다 한나로 확인하고 차이가 나면 `calref`, 참조수·접지·프로브를 손댄 뒤에는 날짜와 관계없이 반드시 `calref`** — 참조수 dKH 는 넉 달 사이 8.83 → 8.19 로 내려가 측정값이 0.58 dKH 과대였다. 60일의 근거(2026-12-31): 교정 뒤 22일째(7/19)·59일째(12/31) 한나 확인은 오차가 없었고 128일째(11/2)는 0.58 dKH 과대 → 하루 약 0.0045 dKH 로 나누면 희망 오차 0.25 에 약 55일. 이력이 세 번뿐이라 확인이 쌓이면 `config.REF_CHECK_DAYS` 를 다시 정한다. 하드웨어 배선·검증 표·문헌은 원본 저장소 [system-setup.md — 측정 용액 접지](https://github.com/taeseokyi/reefwiz/blob/master/docs/system-setup.md#측정-용액-접지-solution-ground--선택이-아니라-필수)와 [측정 대장 2026-11](https://github.com/taeseokyi/reefwiz/blob/master/docs/measurement-ledger.md).
 
 이 제어기에서 사건을 추적·확정한 방법(다음에 비슷한 일이 생기면 그대로 쓴다):
 

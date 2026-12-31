@@ -8,6 +8,7 @@ import time
 
 import config
 import datalog
+import refcal
 import rwtime
 import state
 import link
@@ -579,4 +580,6 @@ def run_once(tank_dkh=None, lk=None):
     if ok:
         datalog.append_series(day, hour, result[2], result[3], result[4],
                               is_flat=(result[3] > 0), co2_suspect=co2_suspect)
+        if calref:
+            refcal.record(run_started, result[2], result[3], result[3] > 0)
     return result if ok else None

@@ -19,6 +19,7 @@
   F. 관리 계층 — /api 계약, 로그 회전, 도저 수동 우선, 장치 목록 저장
   G. 스케줄·장치 관리 — 회차 검증(최소 간격 2h·원형), 긴 회차의 슬롯 소비,
      도징기 2대 전환(서명이 같아도 동결되지 않는다), 장치별 시계 동기
+  M. 기준(ref) 값의 나이 — 교정 기록·한나 확인·이력에서 채우기·경고 시기
 
 실행:  python3 tools/test_measure_sim.py     (원본과 같은 CPython 3.6+)
 """
@@ -1666,6 +1667,88 @@ def run():
     tl = ops.log_tail(5, lp, upto=offb)
     check("창(window)보다 큰 파일에서도 upto 경계가 지켜진다",
           len(tl) == 5 and tl[-1] == big + "99" and "after" not in tl, tl[-1][-6:] if tl else tl)
+
+    # ── M. 기준(ref) 값의 나이 — 교정 기록·한나 확인·과거분 채우기(2026-12-31 v1.14.0) ──
+    print("\n[M] 기준(ref) 교정 시각·한나 확인")
+    import refcal
+    shutil.rmtree(data_dir, ignore_errors=True)
+    os.makedirs(config.ARCHIVE_DIR)
+    state.measuring = state.job_busy = False
+    check("기록 없음 → '교정 시각 불명' + 경고색",
+          refcal.status(8.187)["short"] == "교정 시각 불명" and refcal.status(8.187)["warn"])
+    with open(config.ARCHIVE_DIR + "/dkh.dat", "w") as f:
+        f.write("21 7.886 7.786 8.448 7.000 29.6\n"                # 날짜 없는 구형식 — 건너뛴다
+                "2026-11-02 13 7.689 7.626 8.830 7.630 25.9\n"
+                "2026-11-02 21 0.000 0.000 0.000 0.000 0.0\n"       # 에러 줄 — 값 변화로 치지 않는다
+                "2026-11-02 23 7.680 7.612 8.187 7.000 25.9\n"
+                "2026-11-03 05 7.663 7.589 8.187 6.908 26.0\n")
+    with open(datalog.DAT_FILE, "w") as f:
+        f.write("2026-12-30 21 0.000 0.000 0.000 0.000 0.0\n"
+                "2026-12-31 13 7.527 7.492 8.187 7.556 25.8\n")
+    check("이력에서 마지막 변경 시점을 채운다", refcal.backfill() == "2026-11-02 23", refcal.load())
+    check("이미 있으면 다시 채우지 않는다", refcal.backfill() is None)
+    st = refcal.status(8.187, "2026-12-31")
+    check("59일째 — 경고 없음", st["days"] == 59 and not st["warn"]
+          and st["short"] == "11/2 교정 · 59일 전", st)
+    check("정비 문구는 시각까지", st["long"] == "2026-11-02 23시 교정 · 59일 전", st["long"])
+    st = refcal.status(8.187, "2027-01-01")
+    check("60일째(해 넘김) — 한나 확인 권장", st["days"] == 60 and st["due"] and st["warn"]
+          and st["short"].endswith("한나 확인 권장"), st)
+    check("기기 시계 미확보(2000년) — 경과일을 지어내지 않는다",
+          refcal.status(8.187, "2000-01-01")["days"] is None)
+    st = refcal.status(7.0, "2026-12-31")
+    check("측정이 쓴 ref 가 기록과 다르면 시각 불명", st["days"] is None and st["warn"]
+          and "기록과 다름" in st["short"], st)
+
+    for day, today, why in (("2027-01-01", "2026-12-31", "미래"), ("2026-11-01", "2026-12-31", "교정 이전"),
+                            ("12/31", "2026-12-31", "형식"), (None, "2026-12-31", "빈 값"),
+                            (20261231, "2026-12-31", "숫자"), ("2026-12-31", "2000-01-01", "시계 미확보")):
+        check("한나 확인 거절 — %s" % why, not refcal.set_check(day, 8.187, today)[0])
+    check("거절은 기록을 바꾸지 않는다", not refcal.load().get("check"))
+    ok, msg = refcal.set_check("2026-12-31", 8.187, "2027-01-05")
+    st = refcal.status(8.187, "2027-01-05")
+    check("한나 확인 — 지난 날짜로 넣어도 그 날부터 센다", ok and st["days"] == 5
+          and st["short"] == "12/31 한나 확인 · 5일 전", (msg, st))
+    check("교정 시각은 함께 남는다", "(교정 2026-11-02 23시)" in st["long"], st["long"])
+    check("확인 뒤에도 60일째에 다시 권장", refcal.status(8.187, "2027-03-01")["due"]
+          and not refcal.status(8.187, "2027-02-28")["due"])
+
+    # API 경유 — 오늘 날짜(rwtime)로 확인·취소, 측정 중 거절
+    datalog._write_json(datalog.LATEST_FILE, {"ref_kh": 8.187})
+    refcal.record("2026-01-05 10:00:00", 8.187, 7.0, True)
+    today = rwtime.date_str()
+    c = FakeConn(); webserver._api(c, "POST", "/api/ops/ref_check", {"day": today}, "")
+    check("POST ref_check — 오늘로 초기화", c.body()["ok"] and c.body()["ref_cal"]["days"] == 0, c.body())
+    c = FakeConn(); webserver._api(c, "GET", "/api/ref_cal", {}, "")
+    check("GET /api/ref_cal 과 정비 상태가 같은 값", c.body() == ops.snapshot()["ref_cal"], c.body())
+    state.measuring = True
+    check("측정 중에는 거절", not ops.ref_check(clear=True)[0] and refcal.load()["check"])
+    state.measuring = False
+    c = FakeConn(); webserver._api(c, "POST", "/api/ops/ref_check", {"clear": True}, "")
+    check("확인 취소 → 교정일 기준", c.body()["ok"] and c.body()["ref_cal"]["check_day"] is None)
+    check("취소할 것이 없으면 실패로 답한다", not ops.ref_check(clear=True)[0])
+
+    # 실제 교정 회차 — 성공만 기록하고, 일반 측정·실패는 기록을 건드리지 않는다
+    refcal.set_check(today, 8.187)
+    os.remove(datalog.DAT_FILE)
+    before = refcal.load()
+    sim = FirmwareSim()
+    SIM_ADDR[1] = sim.start()
+    _rebind_sim(SIM_ADDR[1])
+    check("일반 측정은 기록을 바꾸지 않는다", measure.run_once() is not None and refcal.load() == before)
+    r = measure.run_once(tank_dkh=7.0)
+    rec = refcal.load()
+    check("교정 성공 → 새 ref·입력값·평탄 기록, 확인 삭제",
+          r is not None and abs(rec["ref_kh"] - r[2]) < 0.001 and rec["tank_dkh"] == 7.0
+          and rec["flat"] and rec["check"] is None and rec["at"][:10] == today, rec)
+    check("교정 직후 상태 = 오늘, 경고 없음",
+          ops.ref_status()["days"] == 0 and not ops.ref_status()["warn"], ops.ref_status())
+    sim.garble = {"tank"}
+    check("교정 실패는 기록을 바꾸지 않는다",
+          measure.run_once(tank_dkh=6.5) is None and refcal.load() == rec, refcal.load())
+    sim.stop()
+    refcal.record("2026-12-01 05:00:00", 8.2, -7.0, False)
+    check("미평탄 교정은 표시한다", "평탄 미도달" in refcal.status(8.2, "2026-12-02")["short"])
 
     shutil.rmtree(data_dir, ignore_errors=True)
     print("\n%s — 실패 %d건%s" % ("ALL PASS" if not _FAILS else "FAILURES",

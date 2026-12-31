@@ -43,6 +43,7 @@ _cfg.ARCHIVE_DIR = os.path.join(DATA, "archive")
 import archive as _archive                         # noqa: E402
 # 버전도 기기 코드를 그대로 쓴다 — 스텁이 문자열을 베껴 두면 화면 검증이 거짓이 된다.
 # (machine 이 없으면 serial 이 'SIM' 이 되어 PC 에서 돌린 스텁임이 화면에 드러난다.)
+import refcal as _refcal                           # noqa: E402
 import version as _version                         # noqa: E402
 
 # ★작업 종류 목록은 **기기 ops.py 에서 읽어 온다**(2026-08-29): ops 는 machine 을 쓰므로
@@ -286,6 +287,12 @@ def _device_state(latch):
             "console_allowed": True, "console_override": False, "console_reason": ""}
 
 
+def _ref_status():
+    # 오늘은 PC 시각으로 — rwtime 은 기기가 UTC 라는 전제라 KST PC 에서는 9시간 앞선다.
+    return _refcal.status((_read(os.path.join(DATA, "dkh_latest.json"), {}) or {}).get("ref_kh"),
+                          today=time.strftime("%Y-%m-%d"))
+
+
 def _snapshot():
     latest = _read(os.path.join(DATA, "dkh_latest.json"), {}) or {}
     run = _last_plateau()
@@ -306,7 +313,7 @@ def _snapshot():
         "error_latch": latch, "liquid": _state["liquid"],
         "scan": dict(_state["scan"]),
         "dat_rows": len(lines), "last_dat": " ".join(lines[-1]) if lines else None,
-        "latest": latest,
+        "latest": latest, "ref_cal": _ref_status(),
         "last_run": {"run_started": run.get("run_started"), "mode": run.get("mode"),
                      "completed": run.get("completed"), "tank_flat_n": run.get("tank_flat_n"),
                      "ref_flat_n": run.get("ref_flat_n"),
@@ -551,6 +558,8 @@ class Handler(BaseHTTPRequestHandler):
                                "computed_runs": sum(
                                    1 for e in (_read(os.path.join(DATA, "doser_history.json"), [])
                                                or []) if e.get("mode") in ("advisory", "auto"))})
+        if path == "/api/ref_cal":
+            return self._json(_ref_status())
         if path == "/api/ph_cal":
             return self._json(_read(os.path.join(DATA, "ph_cal.json"), {}) or {})
         if path == "/api/devices":
@@ -683,6 +692,15 @@ class Handler(BaseHTTPRequestHandler):
             with open(os.path.join(DATA, "dkh.dat"), "w") as f:
                 f.write("\n".join(" ".join(p) for p in lines[:-1]) + "\n")
             return self._json({"ok": True, "msg": "래치 해제(stub)"})
+        if path == "/api/ops/ref_check":
+            if body.get("clear"):
+                ok, msg = _refcal.clear_check()
+            else:
+                ok, msg = _refcal.set_check(
+                    body.get("day"),
+                    (_read(os.path.join(DATA, "dkh_latest.json"), {}) or {}).get("ref_kh"),
+                    today=time.strftime("%Y-%m-%d"))
+            return self._json({"ok": ok, "msg": msg, "ref_cal": _ref_status()})
         if path == "/api/ops/hold":
             # 기기(webserver.py)와 같은 계약 — 실제 schedule 모듈이 처리하므로 동작도 같다.
             if body.get("clear"):
