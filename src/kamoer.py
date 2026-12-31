@@ -32,6 +32,8 @@ _SPANS = ((1, 10, 22), (1, 46, 1), (3, 2, 17), (3, 19, 17), (3, 64, 20), (3, 106
 _VERIFY = [(3, a) for r in ((2, 36), (64, 68), (80, 84), (106, 110), (114, 129), (146, 152), (165, 175))
            for a in range(*r)] + [(1, a) for a in (28, 29, 30, 31, 46)]
 KEYS = ("on", "ml", "times", "start", "end", "cycle", "days")
+PLAN_KEYS = ("on", "cycle", "days", "plan")
+PLAN_MAX = 24                # 채널마다 하루 24개 — 시각 175+48c, 투입량 199+48c 부터
 
 state = {"busy": None, "at": None, "data": None, "error": None, "result": None,
          "run": None, "cal": None}
@@ -206,7 +208,26 @@ def _read_regs(s):
     for fc, a, n in _SPANS:
         for i, v in enumerate(_read(s, fc, a, n)):
             r[(fc, a + i)] = v
+    for c in range(CHANNELS):                   # 사용자 지정 계획은 있는 만큼만 읽는다
+        n = r[(3, 148 + c)] >> 8
+        for a in (175 + 48 * c, 199 + 48 * c):
+            for k in range(0, n if n <= PLAN_MAX else 0, 22):
+                for i, v in enumerate(_read(s, 3, a + k, min(22, n - k))):
+                    r[(3, a + k + i)] = v
     return r
+
+
+def _plan(r, c):
+    """사용자 지정 계획 [[분(0~1439), mL], …]. 뜻 없는 값이 섞여 있으면 None."""
+    n, out = r[(3, 148 + c)] >> 8, []
+    if n > PLAN_MAX:
+        return None
+    for i in range(n):
+        t, ml = r[(3, 175 + 48 * c + i)], r[(3, 199 + 48 * c + i)]
+        if t >> 8 > 23 or t & 0xFF > 59:
+            return None
+        out.append([(t >> 8) * 60 + (t & 0xFF), ml])
+    return sorted(out)
 
 
 def _slot(r, c):
@@ -226,7 +247,7 @@ def _channel(r, c):
             # 통을 채운 기록 없이 투입하면 0 아래로 내려가 큰 수로 읽힌다 — 값으로 보이지 않는다
             "left": rem / 10 if rem <= cap else None,
             "cal": r[(3, slot)] if slot else None,          # 10 mL 를 보내는 데 걸리는 시간(ms)
-            "running": bool(r[(1, 11 + c)])}
+            "plan": _plan(r, c), "running": bool(r[(1, 11 + c)])}
 
 
 def _temp(v):
@@ -295,6 +316,29 @@ def check(new):
     return out, ""
 
 
+def check_plan(new):
+    """사용자 지정 계획 검증 — 공식 앱의 입력 규칙과 같다. (통과한 값 dict, 사유)."""
+    if not isinstance(new, dict) or not isinstance(new.get("on"), bool):
+        return None, "켜기/끄기 값이 없습니다"
+    if not _int(new.get("cycle"), 1, 4) or not _int(new.get("days"), 0, 127):
+        return None, "주기 값이 잘못됐습니다"
+    if new["cycle"] == 4 and not new["days"]:
+        return None, "요일을 하나 이상 고르세요"
+    plan = new.get("plan")
+    if not isinstance(plan, list) or len(plan) > PLAN_MAX:
+        return None, "계획은 하루 %d개까지" % PLAN_MAX
+    for e in plan:
+        if not isinstance(e, list) or len(e) != 2 or not _int(e[0], 0, 1439):
+            return None, "계획 시각이 잘못됐습니다"
+        if not _int(e[1], 1, 6553):
+            return None, "계획 투입량은 1 mL 단위로 1~6553 mL"
+    if len(set(e[0] for e in plan)) != len(plan):
+        return None, "같은 시각의 계획이 둘 있습니다"
+    out = {k: new[k] for k in PLAN_KEYS}
+    out["plan"] = sorted(plan)
+    return out, ""
+
+
 def _same(a, b):
     return all(abs(a[k] - b[k]) < 0.006 if k == "ml" and a[k] is not None and b.get(k) is not None
                else a[k] == b.get(k) for k in KEYS)
@@ -326,14 +370,15 @@ def _verdict(bad):
     return True, "저장하고 되읽어 확인했습니다 — 다른 설정은 그대로입니다"
 
 
+CHANGED = "그 사이 펌프 설정이 바뀌었습니다 — 새로 읽은 값을 보고 다시 하세요(쓰지 않았습니다)"
+
+
 def _apply(s, c, base, new):
     """채널 c 의 자동 투입을 new 로 바꾼다. 반환 (ok, 문구). 앱(ModeSetActivity)의 저장 순서 그대로."""
     r = _read_regs(s)
     _publish(r)
-    if not state["data"]["auto"]:
-        return False, "펌프가 사용자 지정 계획 모드입니다 — 여기서는 바꾸지 않습니다"
     if not _same(state["data"]["ch"][c], base):
-        return False, "그 사이 펌프 설정이 바뀌었습니다 — 새로 읽은 값을 보고 다시 하세요(쓰지 않았습니다)"
+        return False, CHANGED
     cal = state["data"]["ch"][c]["cal"]
     if cal and new["ml"] / new["times"] * cal / 10 >= 600000:
         return False, "1회 투입이 10분을 넘으면 펌프가 중간에 멈춥니다 — 횟수를 늘리세요(쓰지 않았습니다)"
@@ -354,11 +399,52 @@ def _apply(s, c, base, new):
                             + tuple((16, a, n) for a, n in plan) + ((15, 28 + c, 1), (15, 33, 2)), plan))
 
 
+def _apply_plan(s, c, base, new):
+    """채널 c 의 사용자 지정 계획을 바꾼다. 방식(자동/사용자 지정)은 그대로 둔다 — 전환은 _apply_mode."""
+    r = _read_regs(s)
+    _publish(r)
+    now = state["data"]["ch"][c]
+    if any(now[k] != base.get(k) for k in PLAN_KEYS):
+        return False, CHANGED
+    if now["cal"] and any(ml * now["cal"] / 10 >= 600000 for _, ml in new["plan"]):
+        return False, "1회 투입이 10분을 넘으면 펌프가 중간에 멈춥니다 — 나눠서 넣으세요(쓰지 않았습니다)"
+    p = 175 + 48 * c
+    plan = ((p, 22), (p + 22, 22), (p + 44, 6))
+    want = dict(r)
+    for a, n in plan:
+        for i, v in enumerate(_read(s, 3, a, n)):
+            want[(3, a + i)] = v
+    for i, (t, ml) in enumerate(new["plan"]):
+        want[(3, p + i)], want[(3, p + 24 + i)] = t // 60 << 8 | t % 60, ml
+    want[(3, 148 + c)] = len(new["plan"]) << 8 | r[(3, 148 + c)] & 0xFF
+    want[(3, 2 + c)], want[(3, 10 + c)] = new["cycle"], new["days"]
+    want[(1, 28 + c)] = 1 if new["on"] else 0
+    want[(1, 33)] = want[(1, 34)] = 1
+    return _verdict(_commit(s, want, ((16, 2 + c, 9), (16, 19, 17), (6, 148 + c, 1))
+                            + tuple((16, a, n) for a, n in plan) + ((15, 28 + c, 1), (15, 33, 2)), plan))
+
+
+def _apply_mode(s, base, auto):
+    """운전 방식 — ★펌프 전체에 하나다(홀딩 148 하위 바이트). 상위 바이트는 1번 채널의 계획 개수라 지킨다."""
+    r = _read_regs(s)
+    _publish(r)
+    for now, seen in zip(state["data"]["ch"], base):
+        if not _same(now, seen) or now["plan"] != seen.get("plan"):
+            return False, CHANGED                 # 사람이 본 '바뀐 뒤의 투입'과 달라진다
+    if state["data"]["auto"] == auto:
+        return False, "이미 그 방식입니다(쓰지 않았습니다)"
+    if not auto and any(ch["on"] and ch["plan"] is None for ch in state["data"]["ch"]):
+        return False, "켜진 채널의 계획을 읽을 수 없습니다 — 계획을 먼저 저장하세요(쓰지 않았습니다)"
+    r[(3, 148)] = r[(3, 148)] & 0xFF00 | (0 if auto else 1)
+    r[(1, 33)] = r[(1, 34)] = 1
+    return _verdict(_commit(s, r, ((6, 148, 1), (15, 33, 2))))
+
+
 def _apply_chem(s, base, new):
     r = _read_regs(s)
     _publish(r)
     if state["data"]["chem"] != base:
-        return False, "그 사이 펌프 설정이 바뀌었습니다 — 새로 읽은 값을 보고 다시 하세요(쓰지 않았습니다)"
+        return False, CHANGED
     for i, v in enumerate(new):
         r[(3, 106 + i)] = v
     r[(1, 33)] = r[(1, 34)] = 1
@@ -580,6 +666,32 @@ def set_channel(body):
     return _go("set", c, _apply, c, base, new)
 
 
+def set_plan(body):
+    """{"ch", "base", "new"} — new = {on, cycle, days, plan:[[분, mL], …]}."""
+    c, base = body.get("ch"), body.get("base")
+    if not _int(c, 0, CHANNELS - 1) or not isinstance(base, dict):
+        return False, "채널 또는 기준 값이 없습니다"
+    new, msg = check_plan(body.get("new"))
+    if new is None:
+        return False, msg
+    if all(new[k] == base.get(k) for k in PLAN_KEYS):
+        return False, "바뀐 값이 없습니다"
+    log("[카모어] 채널 %d 사용자 지정 계획 요청 — %s, 주기 %d, %s" % (
+        c + 1, "켜짐" if new["on"] else "꺼짐", new["cycle"],
+        " ".join("%02d:%02d=%dmL" % (t // 60, t % 60, ml) for t, ml in new["plan"]) or "계획 없음"))
+    return _go("set", c, _apply_plan, c, base, new)
+
+
+def set_mode(body):
+    """{"auto": 참/거짓, "base": 화면이 본 채널 넷} — 네 채널의 방식이 한꺼번에 바뀐다."""
+    auto, base = body.get("auto"), body.get("base")
+    if not isinstance(auto, bool) or not isinstance(base, list) or len(base) != CHANNELS or any(
+            not isinstance(b, dict) for b in base):
+        return False, "방식 또는 기준 값이 없습니다"
+    log("[카모어] 도징 방식 요청 — " + ("자동" if auto else "사용자 지정"))
+    return _go("set", None, _apply_mode, base, auto)
+
+
 def _go(kind, c, fn, *args):
     if _begin(kind, c, fn, *args):
         return True, "시작했습니다"
@@ -670,6 +782,7 @@ def api(method, path, body):
     if method != "POST" or not isinstance(body, dict):
         return None
     fn = {"/api/kamoer/refresh": lambda b: refresh(), "/api/kamoer/set": set_channel,
+          "/api/kamoer/plan": set_plan, "/api/kamoer/mode": set_mode,
           "/api/kamoer/config": save_settings,
           "/api/kamoer/chem": set_chem, "/api/kamoer/bottle": set_bottle, "/api/kamoer/dose": dose,
           "/api/kamoer/calrun": cal_run, "/api/kamoer/calsave": cal_save, "/api/kamoer/stop": stop}.get(path)

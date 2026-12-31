@@ -126,7 +126,7 @@ def main():
     d = read()
     check(d["version"] == "1.1.14" and d["temp"] == 26.3 and d["auto"], "펌웨어·온도·운전 모드")
     check(d["ch"][3] == {"on": True, "ml": 5.0, "times": 4, "start": 15, "end": 18, "cycle": 1, "days": 3,
-                         "cap": 30.0, "left": None, "cal": 16666, "running": False}, "4번 채널 — 0 아래로 내려간 잔량은 값으로 내지 않는다")
+                         "cap": 30.0, "left": None, "cal": 16666, "plan": [], "running": False}, "4번 채널 — 0 아래로 내려간 잔량은 값으로 내지 않는다")
     check(d["ch"][0]["on"] is False and d["ch"][0]["left"] == 1000.0, "1번 채널 꺼짐·잔량")
     check(p.writes == 0, "조회는 한 바이트도 쓰지 않는다")
 
@@ -179,9 +179,6 @@ def main():
     save(3, ml=6.0)
     check(not k.state["result"]["ok"] and "바뀌었" in k.state["result"]["msg"], "화면이 본 값과 다르면 중단")
     check(k.state["data"]["ch"][3]["times"] == 2, "새로 읽은 값을 보여 준다")
-    p.hold[148] = 1
-    save(3, ml=6.0)
-    check(not k.state["result"]["ok"] and "계획 모드" in k.state["result"]["msg"], "사용자 지정 계획 모드면 중단")
     check(p.writes == n, "막힌 요청은 한 바이트도 쓰지 않았다")
 
     p = use(fake_pump())
@@ -314,6 +311,70 @@ def main():
     config.KAMOER_PORT = 1
     save(3, ml=6.0)
     check(k.state["result"]["msg"].endswith("쓰지 않았습니다") and p.writes == 0, "쓰기 전에 실패하면 쓰지 않았다고 알린다")
+
+    print("[사용자 지정 계획]")
+    p = use(fake_pump())
+    read()
+
+    def plan(ch, entries, **new):
+        b = {x: k.state["data"]["ch"][ch][x] for x in k.PLAN_KEYS}
+        r = k.api("POST", "/api/kamoer/plan", {"ch": ch, "base": b, "new": dict(b, plan=entries, **new)})
+        wait()
+        return r
+
+    def mode(auto):
+        r = k.api("POST", "/api/kamoer/mode", {"auto": auto, "base": k.state["data"]["ch"]})
+        wait()
+        return r
+
+    h0, c0 = list(p.hold), list(p.coil)
+    plan(0, [[1290, 3], [485, 1]], on=True, cycle=2)
+    diff = {i: p.hold[i] for i in range(400) if p.hold[i] != h0[i]}
+    check(k.state["result"]["ok"] and diff == {148: 2 << 8, 2: 2, 175: 8 << 8 | 5, 176: 21 << 8 | 30, 199: 1, 200: 3},
+          "시간순으로 저장하고 그 채널의 계획·개수·주기만 바뀐다 %s" % diff)
+    check([i for i in range(60) if p.coil[i] != c0[i]] == [28, 33, 34], "켜짐과 저장 요청 코일")
+    d = k.state["data"]
+    check(d["ch"][0]["plan"] == [[485, 1], [1290, 3]] and d["auto"] and d["ch"][0]["ml"] == 20.0, "되읽은 계획 — 방식과 자동 설정은 그대로")
+    full = [[i * 60 + 7, i + 1] for i in range(24)]
+    plan(3, full)
+    check(k.state["result"]["ok"] and k.state["data"]["ch"][3]["plan"] == full and p.hold[151] == 24 << 8, "24개를 채워도 저장하고 읽는다")
+    check(k.state["data"]["ch"][0]["plan"] == [[485, 1], [1290, 3]] and p.hold[175 + 48:175 + 144] == h0[175 + 48:175 + 144], "다른 채널의 계획은 그대로")
+    plan(3, [[600, 5]])
+    check(p.hold[151] == 1 << 8 and k.state["data"]["ch"][3]["plan"] == [[600, 5]], "줄이면 개수로 끊는다")
+    n = p.writes
+    for why, e, new in (("25개", [[i, 1] for i in range(25)], {}), ("같은 시각", [[60, 1], [60, 2]], {}), ("소수", [[60, 1.5]], {}),
+                        ("0 mL", [[60, 0]], {}), ("24시", [[1440, 1]], {}), ("참거짓", [[60, True]], {}), ("형식", [[60]], {}),
+                        ("요일 없음", [[60, 1]], {"cycle": 4, "days": 0}), ("바뀐 것 없음", [[600, 5]], {})):
+        r = plan(3, e, **new)
+        check(not r["ok"] and r["msg"], "거절 — %s: %s" % (why, r["msg"]))
+    plan(3, [[600, 500]])
+    check("10분" in k.state["result"]["msg"] and p.writes == n, "1회 10분을 넘기면 쓰지 않는다")
+    p.hold[199 + 144] = 6                          # 그 사이 앱에서 양을 바꿨다
+    plan(3, [[600, 7]])
+    check("바뀌었" in k.state["result"]["msg"] and p.writes == n, "화면이 본 계획과 다르면 중단")
+    p.hold[199 + 144] = 7
+    mode(False)
+    check("바뀌었" in k.state["result"]["msg"] and p.writes == n and p.hold[148] == 2 << 8, "전환도 화면이 본 계획과 다르면 중단")
+    h0 = list(p.hold)
+    mode(False)
+    check(k.state["result"]["ok"] and p.hold[148] == 2 << 8 | 1 and [i for i in range(400) if p.hold[i] != h0[i]] == [148],
+          "사용자 지정으로 전환 — 1번 채널의 계획 개수를 지킨다")
+    check(k.state["data"]["auto"] is False, "바뀐 방식을 보여 준다")
+    plan(0, [[485, 2]])
+    check(p.hold[148] == 1 << 8 | 1, "1번 채널 계획을 고쳐도 방식은 그대로")
+    save(0, ml=21.0)
+    check(k.state["result"]["ok"] and p.hold[148] == 1 << 8 | 1 and k.state["data"]["ch"][0]["ml"] == 21.0, "사용자 지정 방식에서도 자동 설정을 미리 고친다")
+    n = p.writes
+    mode(False)
+    check("이미" in k.state["result"]["msg"] and p.writes == n, "같은 방식이면 쓰지 않는다")
+    mode(True)
+    check(k.state["result"]["ok"] and p.hold[148] == 1 << 8 and k.state["data"]["auto"], "자동으로 되돌린다")
+    p.hold[151] = 99 << 8
+    n = p.writes
+    check(read()["ch"][3]["plan"] is None, "뜻 없는 계획 개수는 읽을 수 없음으로")
+    mode(False)
+    check("읽을 수 없습니다" in k.state["result"]["msg"] and p.writes == n, "켜진 채널의 계획을 모르면 전환하지 않는다")
+    check(not k.set_mode({"auto": 1, "base": [{}] * 4})[0] and not k.set_mode({"auto": True})[0], "형식이 틀린 전환 거절")
 
     print("[요청 겹침·설정 파일]")
     p = use(fake_pump())

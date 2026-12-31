@@ -11,17 +11,26 @@
      (대시보드 index.html 과 같은 아이콘을 쓴다). -->
 <link rel="icon" href="icons/icon-192.png">
 <style>
-  :root { --bg:#111418; --card:#1a1f26; --line:#2b333d; --fg:#e6edf3; --dim:#93a1b1;
+  :root { color-scheme:dark; --bg:#111418; --card:#1a1f26; --line:#2b333d; --fg:#e6edf3; --dim:#93a1b1;
           --ok:#3fb950; --warn:#d29922; --bad:#f85149; --acc:#388bfd; }
   * { box-sizing: border-box; }
   /* ★한 줄 길이를 잡는다(2026-08-29): 데스크톱에서 설명문이 화면 폭 전체(200자 이상)로
      늘어나 줄 끝에서 다음 줄 머리를 놓쳤고, 버튼 하나가 800px 로 벌어졌다.
      word-break:keep-all — 한국어를 어절 단위로 끊는다(버튼 라벨이 '…장비로/로' 처럼
      낱자로 쪼개지던 문제). 한 낱말이 줄보다 길면 overflow-wrap 이 받아 준다. */
-  body { margin:0 auto; max-width:900px; padding:12px; background:var(--bg); color:var(--fg);
+  body { margin:0; background:var(--bg); color:var(--fg);
          font:15px/1.6 -apple-system,"Segoe UI",system-ui,sans-serif;
          word-break:keep-all; overflow-wrap:anywhere; }
-  h1 { font-size:18px; margin:0 0 10px; }
+  /* 머리와 이동 버튼 — 대시보드(index.html)의 header.hero · a.ops-link 와 같은 모양 */
+  header.hero { background:linear-gradient(135deg,#0d5a66 0%,#12808f 100%); color:#fff; text-align:center;
+                padding:14px 12px 18px; margin-bottom:12px; border-radius:0 0 28px 28px; }
+  header.hero h1 { margin:0; font-size:19px; }
+  header.hero a.ops-link { display:inline-block; position:relative; margin:0.6rem 2px 0; padding:0.4rem 1rem;
+                border:1px solid rgba(255,255,255,.55); border-radius:999px; color:#fff; text-decoration:none;
+                font-size:0.84rem; font-weight:600; white-space:nowrap; }
+  header.hero a.ops-link::after { content:""; position:absolute; inset:-6px 0; }   /* 누르는 자리는 44px */
+  header.hero a.ops-link:active { background:rgba(255,255,255,.18); }
+  main { margin:0 auto; max-width:900px; padding:0 12px 12px; }
   /* 카드 제목은 본문색으로 또렷하게, 뒤에 붙는 설명(.dim)은 한 급 낮춰 줄을 바꾼다 —
      종전에는 둘이 같은 크기·같은 색이라 제목과 설명이 한 문장으로 읽혔다. */
   h2 { font-size:15px; margin:0 0 10px; color:var(--fg); font-weight:700; }
@@ -104,11 +113,22 @@
           padding-left:10px; }
   .ok { color:var(--ok); } .bad { color:var(--bad); } .dim { color:var(--dim); }
   a { color:var(--acc); }
+  /* 폰 — 누르는 자리 44px, 입력 글자 16px(그보다 작으면 아이폰이 입력할 때 화면을 확대한다) */
+  @media (max-width:640px) {
+    input:not([type=checkbox]), select, textarea { font-size:16px; }
+    ::placeholder { font-size:14px; }
+    select { min-height:44px; }
+    details.sub > summary { padding:11px 2px; }
+  }
 </style>
 </head>
 <body>
-<h1>ReefWiz 정비 · 조치 <a href="/" style="font-size:14px;font-weight:400">← 대시보드</a>
-  <a href="kamoer.html" style="font-size:14px;font-weight:400;margin-left:8px">카모어 X4 펌프</a></h1>
+<header class="hero">
+  <h1>ReefWiz 정비 · 조치</h1>
+  <a class="ops-link" href="/">📊 대시보드</a>
+  <a class="ops-link" href="kamoer.html">💧 카모어 X4 펌프</a>
+</header>
+<main>
 
 <div class="card">
   <h2>상태</h2>
@@ -318,7 +338,7 @@
            밖으로 튀어나온다(2026-08-30 실기에서 이 화면이 깨졌던 원인). 세로 여백이 필요하면
            반드시 `margin-top` 만 지정한다. -->
     <div class="row" style="margin-top:12px">
-      <select id="scanSecs" style="padding:4px 8px; font-size:13px">
+      <select id="scanSecs">
         <option value="120">최대 2분</option>
         <option value="300" selected>최대 5분</option>
         <option value="600">최대 10분</option>
@@ -414,7 +434,7 @@
 <div class="card">
   <h2>WiFi <span class="dim">— 설정은 webota 설치 화면(:8266)에서. 접속 실패 시 AP <code>reefwiz-setup</code>(비번 reefwiz1234) → http://192.168.4.1:8266/</span></h2>
   <div class="kv" id="wifistat" style="margin-bottom:8px"></div>
-  <div class="row"><a id="wifiSetup" href="#">WiFi 설정 열기(설치 화면)</a></div>
+  <div class="row"><a id="wifiSetup" href="#" style="display:flex; align-items:center; min-height:44px">WiFi 설정 열기(설치 화면)</a></div>
 </div>
 
 <div class="card">
@@ -422,7 +442,7 @@
     <!-- ★줄 수 상한을 크게 올렸다(2026-08-30): 300줄로는 **측정 1회를 통째로 볼 수 없다**.
          판독 1회가 `-> read` + 응답 + 평탄 판정으로 10줄 안팎이라, 실기 첫 완주(67분)가
          700~1500줄이고 상한까지 가면 3000줄대다. 서버 상한은 5000줄. -->
-    <select id="logN" style="padding:4px 8px; font-size:13px">
+    <select id="logN">
       <option value="60">60줄</option>
       <option value="150" selected>150줄</option>
       <option value="500">500줄</option>
@@ -430,7 +450,7 @@
       <option value="4000">4000줄 — 측정 1회 전체</option>
     </select>
     <button id="logBtn" style="font-size:13px">조회</button>
-    <label style="font-weight:400"><input type="checkbox" id="auto" checked> 자동 갱신</label>
+    <label style="font-weight:400; display:inline-flex; align-items:center; gap:6px; min-height:44px; white-space:nowrap"><input type="checkbox" id="auto" checked> 자동 갱신</label>
     <span class="dim" id="logmsg" style="font-weight:400; font-size:12px"></span>
   </h2>
   <p class="dim" style="margin:0 0 8px">
@@ -461,6 +481,8 @@
     원본은 <code>GET /api/version</code> 이며, 백업 파일에도 같은 값이 <code>device</code> 로 남습니다.
   </p>
 </div>
+
+</main>
 
 <script>
 const $ = (s) => document.querySelector(s);

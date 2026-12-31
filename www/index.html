@@ -18,7 +18,7 @@
     --bg: #f2f7f7;
     --card: #ffffff;
     --ink: #16323a;
-    --muted: #6b8790;
+    --muted: #56707a;
     --danger: #c0392b;
   }
   * { box-sizing: border-box; }
@@ -51,6 +51,7 @@
   header.hero h1 { margin: 0.6rem 0 0.2rem; font-size: 1.6rem; letter-spacing: -0.02em; }
   header.hero a.ops-link {
     display: inline-block;
+    position: relative;
     margin-top: 0.8rem;
     padding: 0.4rem 1rem;
     border: 1px solid rgba(255, 255, 255, 0.55);
@@ -60,6 +61,7 @@
     font-size: 0.84rem;
     font-weight: 600;
   }
+  header.hero a.ops-link::after { content: ""; position: absolute; inset: -6px 0; }   /* 누르는 자리는 44px */
   header.hero a.ops-link:active { background: rgba(255, 255, 255, 0.18); }
   header.hero p.tagline { margin: 0; opacity: 0.9; font-size: 0.92rem; }
 
@@ -182,27 +184,26 @@
   .doser-scroll { overflow-x: auto; }
   /* ★밀어서 볼 수 있다는 표시(2026-08-29): 폭 360px 미만에서는 표(314px)가 창(266px)을
      넘어 오른쪽 '모드'(수동/권고) 칸이 통째로 화면 밖인데, 잘렸다는 신호가 전혀 없어 그런
-     칸이 있다는 것조차 알 수 없었다. 360px 이상에서는 표가 다 들어가므로 띄우지 않는다.
+     칸이 있다는 것조차 알 수 없었다. 표 폭은 내용("변경 없음")에 따라 달라 화면 폭이 아니라 실제로 넘치는지를 재서 띄운다.
      ※배경 그라디언트로 그림자를 그리는 통상적인 방법은 여기서 안 먹는다 — 스크롤 컨테이너
        에서 `background-position:100%` 가 **보이는** 오른쪽 끝이 아니라 스크롤 영역의 끝
        (화면 밖)에 놓인다(크롬 실측). 그래서 덮개를 바깥 상자에 붙인다. */
   .doser-scroll-wrap { position: relative; }
-  /* ★기본 규칙이 미디어쿼리보다 **먼저** 와야 한다 — 뒤에 두면 같은 특이도라 나중 것이
+  /* ★기본 규칙이 .over 규칙보다 **먼저** 와야 한다 — 뒤에 두면 같은 특이도라 나중 것이
      이겨서 좁은 화면에서도 안내가 계속 숨는다(실측으로 한 번 놓쳤다). */
   .doser-scroll-hint { display: none; font-size: 0.7rem; }
-  @media (max-width: 359px) {
-    .doser-scroll-wrap::after {
-      content: "";
-      position: absolute;
-      top: 0;
-      right: 0;
-      bottom: 0;
-      width: 26px;
-      pointer-events: none;
-      background: linear-gradient(to left, var(--card) 30%, rgba(255, 255, 255, 0));
-    }
-    .doser-scroll-hint { display: block; }
+  .doser-scroll-wrap.over::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 26px;
+    pointer-events: none;
+    background: linear-gradient(to left, var(--card) 30%, rgba(255, 255, 255, 0));
   }
+  .doser-scroll-hint.over { display: block; }
+  .doser-scroll-wrap.over .doser-row td:last-child, .doser-scroll-wrap.over th:last-child { padding-right: 28px; }   /* 끝까지 밀면 덮개에 가리지 않게 */
   .doser-badge {
     display: inline-block;
     padding: 0.08rem 0.5rem;
@@ -211,7 +212,7 @@
     font-weight: 700;
   }
   .doser-badge.advisory { background: #fdf0dc; color: #9a6b1a; }
-  .doser-badge.auto { background: #e0f2e9; color: #1f9e4d; }
+  .doser-badge.auto { background: #e0f2e9; color: #17703a; }
   .doser-badge.abort { background: #fbe4e0; color: var(--danger); }
   .doser-badge.manual { background: #e3ecfa; color: #2b5ea8; }
   /* ★사유는 행을 눌러 펼친다(2026-09-24): 종전에는 title 툴팁에만 있어 휴대폰에서는 볼
@@ -379,6 +380,22 @@
     font-size: 0.8rem;
   }
   footer a { color: var(--muted); text-decoration: none; }
+
+  /* 폰 — 누르는 자리 44px, 입력 글자 16px(그보다 작으면 아이폰이 입력할 때 화면을 확대한다) */
+  @media (max-width: 640px) {
+    .range-btn, .run-picker select, .doser-manual input, .doser-step input, .doser-step select { min-height: 44px; }
+    .run-picker select, .doser-manual input, .doser-step input, .doser-step select { font-size: 16px; }
+    .doser-manual input::placeholder { font-size: 0.8rem; }   /* 안내 글자는 작아도 확대되지 않는다 */
+    .range-btn { min-width: 44px; }
+    .doser-step button { width: 44px; height: 44px; }
+    /* [이름][−][숫자][+] 한 줄, 기본값은 그 아래 — 320px 에서도 화면을 넘지 않는다 */
+    .doser-step .grp { flex-wrap: wrap; width: 16.1rem; }
+    .doser-step input.wide, .doser-step select { width: 9.7rem; }
+    .doser-step .dflt { flex: 0 0 100%; box-sizing: border-box; padding-left: 6.4rem; }
+    .doser-settings summary { padding: 0.75rem 0; }
+    tr.doser-row.has-note td { height: 44px; }
+    footer a { display: inline-block; padding: 0.9rem 1rem; }
+  }
 </style>
 </head>
 <body>
@@ -388,7 +405,7 @@
     <p class="tagline">산호 수조 dKH 자동 측정 대시보드</p>
     <!-- ★ESP32 이식: 확인·조치는 웹이 유일한 경로다(화면 없음) — 정비 페이지를 상단에
          고정해 둔다. 문서 링크 목록에도 있지만 거기까지 스크롤해야 보였다. -->
-    <a class="ops-link" href="ops.html">🛟 정비 · 조치 페이지</a>
+    <a class="ops-link" href="ops.html">🔧 정비 · 조치 페이지</a>
     <a class="ops-link" href="kamoer.html">💧 카모어 X4 펌프</a>
   </header>
 
@@ -503,7 +520,7 @@
         </span>
       </div>
       <p class="chart-caption" style="text-align:center"><span id="doserDiffLine"></span>
-        <button type="button" id="doserApplyRec" hidden>권장값으로 맞추기</button></p>
+        <button type="button" class="range-btn" id="doserApplyRec" hidden>권장값으로 맞추기</button></p>
       <details class="doser-settings doser-tank">
         <summary>🧪 수조·약품 설정 — 물량 · 원액 강도 · 희석 농도 · 접근 일수</summary>
         <div class="doser-step">
@@ -591,7 +608,7 @@
     <!-- ★ESP32 이식: 정비 페이지를 맨 앞에 두고, 문서(.md 렌더링)는 ESP32 에 없으므로
          GitHub Pages 절대 URL 로 넘긴다(플래시 절약 + 문서는 원래 온라인에서 본다). -->
     <nav class="doc-links">
-      <a href="ops.html">🛟 정비 · 조치</a>
+      <a href="ops.html">🔧 정비 · 조치</a>
       <a href="https://taeseokyi.github.io/reefwiz/user-manual.html">📘 사용 설명서</a>
       <a href="https://taeseokyi.github.io/reefwiz/measurement-ledger.html">📒 측정 대장</a>
       <a href="https://taeseokyi.github.io/reefwiz/system-setup.html">🛠️ 자동화 구성</a>
@@ -1255,6 +1272,10 @@
           );
         })
         .join("");
+      const wrap = document.querySelector(".doser-scroll-wrap"), box = wrap.firstElementChild;
+      const markOver = () => [wrap, document.querySelector(".doser-scroll-hint")].forEach((e) =>
+        e.classList.toggle("over", box.scrollWidth > box.clientWidth + 1));
+      new ResizeObserver(markOver).observe(box);      // 카드가 나타날 때·화면을 돌릴 때도 다시 잰다
       doserRows.onclick = (ev) => {
         const row = ev.target.closest("tr.has-note");
         if (!row) return;
