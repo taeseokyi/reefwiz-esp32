@@ -8,8 +8,8 @@
 <title>ReefWiz 카모어 X4</title>
 <link rel="icon" href="icons/icon-192.png">
 <style>
-  :root { --bg:#111418; --card:#1a1f26; --line:#2b333d; --fg:#e6edf3; --dim:#93a1b1;
-          --ok:#3fb950; --warn:#d29922; --bad:#f85149; --acc:#388bfd; }
+  :root { --bg:#f2f7f7; --card:#ffffff; --line:#cfdadd; --fg:#16323a; --dim:#56707a;
+          --ok:#1a7a43; --warn:#8f5a00; --bad:#c0392b; --acc:#1b6fb5; --sel:#e1eefa; color-scheme:light; }
   * { box-sizing:border-box; }
   [hidden] { display:none !important; }
   body { margin:0 auto; max-width:900px; padding:12px; background:var(--bg); color:var(--fg);
@@ -24,8 +24,8 @@
           padding:12px; margin-bottom:12px; }
   .head { display:flex; align-items:center; gap:10px; }
   .head button { margin-left:auto; flex:none; }
-  .badge { padding:2px 10px; border-radius:99px; font-size:12px; background:#20262e; color:var(--dim); }
-  .badge.on { background:#132a17; color:var(--ok); }
+  .badge { padding:2px 10px; border-radius:99px; font-size:12px; background:#e8eff0; color:var(--dim); }
+  .badge.on { background:#e2f4e8; color:var(--ok); }
   .card { scroll-margin-top:8px; }
   /* 버튼을 띄워 놓아 카드 높이를 줄인다 — 폰에서 네 채널이 한 화면에 들어오게 */
   .ch { position:relative; padding:7px 12px; margin-bottom:8px; }
@@ -35,17 +35,17 @@
   .sub { font-size:13.5px; color:var(--dim); }
   .row { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
   button { font:inherit; padding:10px 14px; min-height:44px; border-radius:8px; cursor:pointer;
-           border:1px solid var(--line); background:#222a33; color:var(--fg); }
-  button.acc { background:#132f52; border-color:#1f6feb; }
-  button.stop { background:#6e1f23; border-color:#f85149; font-weight:700; }
+           border:1px solid var(--line); background:#f7fafa; color:var(--fg); }
+  button.acc { background:var(--acc); border-color:var(--acc); color:#fff; }
+  button.stop { background:var(--bad); border-color:var(--bad); color:#fff; font-weight:700; }
   /* 어느 채널을 보고 있든 손이 닿게 화면 아래에 붙인다 */
   #stop { position:fixed; left:12px; right:12px; bottom:12px; z-index:5; max-width:876px; margin:0 auto; min-height:56px;
           box-shadow:0 0 0 12px var(--bg); }
   .tabs { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin-top:12px; border-top:1px solid var(--line); padding-top:12px; }
   .tabs button { padding:0 4px; font-size:14px; }
-  .tabs button.on { background:#132f52; border-color:#1f6feb; color:#79b8ff; font-weight:700; }
+  .tabs button.on { background:var(--sel); border-color:var(--acc); color:#14568e; font-weight:700; }
   .tabs + div .form { border-top:0; padding-top:0; }
-  .bar { height:6px; border-radius:3px; background:#2b333d; margin-top:6px; overflow:hidden; }
+  .bar { height:6px; border-radius:3px; background:#dde6e8; margin-top:6px; overflow:hidden; }
   .bar i { display:block; height:100%; background:var(--acc); }
   .bar.low i { background:var(--bad); } .bar.run i { background:var(--warn); }
   svg { display:block; width:100%; height:150px; touch-action:pan-y; margin-top:6px; }
@@ -53,14 +53,14 @@
   button:disabled { opacity:.45; cursor:not-allowed; }
   /* 16px 보다 작으면 아이폰이 칸을 누를 때 화면을 확대한다 */
   input, select { font:inherit; font-size:16px; padding:9px; min-height:44px; width:100%; border-radius:8px;
-                  background:#0f1318; color:var(--fg); border:1px solid var(--line); color-scheme:dark; }
+                  background:#fff; color:var(--fg); border:1px solid #9fb2b8; }
   .form { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; margin-top:12px;
           border-top:1px solid var(--line); padding-top:12px; }
   .form label { font-size:13px; color:var(--dim); }
   .wide { grid-column:1/-1; }
   .days { display:grid; grid-template-columns:repeat(7,1fr); gap:6px; }
   .days button { padding:0; }
-  .days button.on { background:#132f52; border-color:#1f6feb; color:#79b8ff; font-weight:700; }
+  .days button.on { background:var(--sel); border-color:var(--acc); color:#14568e; font-weight:700; }
   .msg { font-size:13.5px; margin-top:10px; } .msg:empty { display:none; }
   .ok { color:var(--ok); } .bad { color:var(--bad); } .warn { color:var(--warn); } .dim { color:var(--dim); }
   summary { cursor:pointer; padding:10px 0; }
@@ -265,7 +265,7 @@ $("#chem").addEventListener("click", async (ev) => {
   await send("chem", {base: edit.base, new: edit.new}, "chem", b, $("#k_msg"));
 });
 
-// ── 온도 그래프 — 펌프가 한 시간 간격으로 기억한 24개, 오른쪽 끝이 최근 ──
+// ── 온도 그래프 — 펌프가 매시 55분에 기록한 24개, 오른쪽 끝이 temp_hour 시 55분 ──
 function renderTemp() {
   const d = S.data, t = d ? d.temps : [], ok = t.filter((v) => v != null);
   $("#tempCard").hidden = !ok.length;
@@ -276,24 +276,25 @@ function renderTemp() {
   const base = `지금 ${d.temp ?? "—"} °C · 최저 ${Math.min(...ok).toFixed(1)} · 최고 ${Math.max(...ok).toFixed(1)}`
              + (ref.length === 2 ? ` · 경보 ${lo}~${hi} °C ${d.alarm ? "켜짐" : "꺼짐"}` : "");
   $("#tempText").textContent = base;
+  const at = (i) => p2((d.temp_hour + 1 + i) % 24) + ":55";
   const line = [], dots = [];
   t.forEach((v, i) => {
     if (v == null) return;
     line.push((i && t[i - 1] != null ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1));
-    if (t[i - 1] == null && t[i + 1] == null) dots.push(`<circle cx="${x(i)}" cy="${y(v)}" r="2.5" fill="#388bfd"/>`);
+    if (t[i - 1] == null && t[i + 1] == null) dots.push(`<circle cx="${x(i)}" cy="${y(v)}" r="2.5" fill="#1b6fb5"/>`);
   });
   const svg = $("#tempSvg");
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-  svg.innerHTML = ref.map((v) => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#d29922" stroke-dasharray="4 4"/>
+  svg.innerHTML = ref.map((v) => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#b87400" stroke-dasharray="4 4"/>
       <text x="${L - 4}" y="${y(v) + 4}" text-anchor="end">${v.toFixed(1)}</text>`).join("")
-    + [[0, "23시간 전", "start"], [11.5, "12시간 전", "middle"], [23, "최근", "end"]].map(([i, s, a]) => `<text x="${x(i)}" y="${H - 4}" text-anchor="${a}">${s}</text>`).join("")
-    + `<path d="${line.join("")}" fill="none" stroke="#388bfd" stroke-width="2" stroke-linejoin="round"/>` + dots.join("")
+    + [[0, at(0), "start"], [12, at(12), "middle"], [23, at(23), "end"]].map(([i, s, a]) => `<text x="${x(i)}" y="${H - 4}" text-anchor="${a}">${s}</text>`).join("")
+    + `<path d="${line.join("")}" fill="none" stroke="#1b6fb5" stroke-width="2" stroke-linejoin="round"/>` + dots.join("")
     + '<g id="tip"></g>';
   svg.onpointermove = svg.onpointerdown = (ev) => {
     const i = Math.max(0, Math.min(23, Math.round((ev.clientX - svg.getBoundingClientRect().left - L) / (W - L - R) * 23)));
     if (t[i] == null) return;
-    $("#tempText").textContent = `${i === 23 ? "가장 최근 기록" : `약 ${23 - i}시간 전`}: ${t[i].toFixed(1)} °C`;
-    $("#tip").innerHTML = `<line x1="${x(i)}" x2="${x(i)}" y1="${T}" y2="${H - B}" stroke="#93a1b1"/><circle cx="${x(i)}" cy="${y(t[i])}" r="4" fill="#79b8ff"/>`;
+    $("#tempText").textContent = `${at(i)} 기록 · ${t[i].toFixed(1)} °C`;
+    $("#tip").innerHTML = `<line x1="${x(i)}" x2="${x(i)}" y1="${T}" y2="${H - B}" stroke="#56707a"/><circle cx="${x(i)}" cy="${y(t[i])}" r="4" fill="#14568e"/>`;
   };
   svg.onpointerleave = () => { $("#tempText").textContent = base; $("#tip").innerHTML = ""; };
 }

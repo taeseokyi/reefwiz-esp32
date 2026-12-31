@@ -42,6 +42,10 @@ class PumpError(Exception):
     pass
 
 
+# 두 곳이 함께 접속하면 펌프 쪽 어댑터가 서로의 응답을 섞어 보낸다(실기 2026-12-31: 20번 중 14번)
+BROKEN = "펌프 응답이 섞였습니다(카모어 앱 등 다른 기기가 함께 접속했을 수 있습니다)"
+
+
 # ── 접속 설정(/data/kamoer.json) ──
 
 def validate(val):
@@ -128,10 +132,10 @@ def _ask(s, pdu, size=None):
     if head[1] == pdu[0] | 0x80:
         raise PumpError("펌프가 거부했습니다(기능 %d, 코드 %d)" % (pdu[0], head[2]))
     if head[0] != 1 or head[1] != pdu[0]:
-        raise PumpError("펌프 응답이 깨졌습니다")
+        raise PumpError(BROKEN)
     frame = head + _recv(s, (size or head[2] + 5) - 3)
     if _crc(frame[:-2]) != frame[-2:]:
-        raise PumpError("펌프 응답이 깨졌습니다")
+        raise PumpError(BROKEN)
     time.sleep(config.KAMOER_GAP_S)
     return frame
 
@@ -139,7 +143,7 @@ def _ask(s, pdu, size=None):
 def _read(s, fc, addr, n):
     f = _ask(s, struct.pack(">BHH", fc, _BASE[fc] + addr, n))
     if f[2] != ((n + 7) // 8 if fc == 1 else 2 * n):
-        raise PumpError("펌프 응답 길이가 다릅니다")
+        raise PumpError(BROKEN)
     if fc == 1:
         return [(f[3 + i // 8] >> (i % 8)) & 1 for i in range(n)]
     return [f[3 + 2 * i] << 8 | f[4 + 2 * i] for i in range(n)]
@@ -230,11 +234,26 @@ def _temp(v):
     return (v - 500) / 10 if 500 < v <= 1100 else None
 
 
+def _temps(raw, hh, mm):
+    """시각별 온도 칸 24개를 오래된 것부터 늘어놓는다. (온도 24개, 마지막 기록의 시).
+    ★펌웨어는 매시 55분에 (시+1)번 칸에 쓴다 — 23시는 0번. 칸 순서는 시간 순서가 아니다.
+    55분 앞뒤 2분은 펌프 시계와의 차이 때문에 썼는지 알 수 없어, 그 칸 하나를 비운다."""
+    vals = [_temp(v) for v in raw]
+    if 53 <= mm <= 57:
+        vals[(hh + 1) % 24] = None
+    last = hh if mm > 57 else (hh - 1) % 24
+    return [vals[(last + 2 + i) % 24] for i in range(24)], last
+
+
 def _publish(r):
     v = r[(4, 29)]
+    temps, last = [], None
+    if rwtime.clock_valid():                    # 시각을 모르면 순서를 정할 수 없다
+        t = rwtime.now_tuple()
+        temps, last = _temps([r[(4, 4 + i)] for i in range(24)], t[3], t[4])
     state["data"] = {"version": "%d.%d.%d" % (v >> 12, (v >> 8) & 15, v & 255),
                      "temp": _temp(r[(4, 0)]),
-                     "temps": [_temp(r[(4, 4 + i)]) for i in range(24)],    # 한 시간 간격, 끝이 최근
+                     "temps": temps, "temp_hour": last,     # 한 시간 간격, 끝이 temp_hour 시 55분
                      "limits": [_temp(r[(3, 146)]), _temp(r[(3, 147)])], "alarm": bool(r[(1, 46)]),
                      "chem": [r[(3, 106 + c)] & 0xFF for c in range(CHANNELS)],
                      "auto": r[(3, 148)] & 0xFF == 0,

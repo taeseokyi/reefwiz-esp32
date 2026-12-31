@@ -130,8 +130,23 @@ def main():
     check(d["ch"][0]["on"] is False and d["ch"][0]["left"] == 1000.0, "1번 채널 꺼짐·잔량")
     check(p.writes == 0, "조회는 한 바이트도 쓰지 않는다")
 
-    check(d["temps"][:3] == [None, None, 26.0] and d["limits"] == [25.5, 26.5] and len(d["temps"]) == 24,
+    raw = list(p.inp[4:28])
+    want = k._temps(raw, *k.rwtime.now_tuple()[3:5])
+    check((d["temps"], d["temp_hour"]) == want and d["temps"].count(None) >= 2 and d["limits"] == [25.5, 26.5] and len(d["temps"]) == 24,
           "온도 24개 — 안 채워진 자리(0·엉뚱한 수)는 비운다")
+    slot = [600 + i for i in range(24)]           # i 번 칸 = (i-1)시 55분 기록
+    t, h = k._temps(slot, 16, 2)
+    check(h == 15 and t[23] == 11.6 and t[0] == 11.7 and t[7] == 10.0, "온도 순서 — 16:02 의 끝은 15:55 기록(16번 칸)")
+    t, h = k._temps(slot, 23, 58)
+    check(h == 23 and t[23] == 10.0 and t[0] == 10.1, "온도 순서 — 23:55 기록은 0번 칸")
+    t, h = k._temps(slot, 0, 10)
+    check(h == 23 and t[23] == 10.0, "온도 순서 — 자정 뒤")
+    t, h = k._temps(slot, 15, 55)
+    check(h == 14 and t[23] == 11.5 and t[0] is None and t.count(None) == 1, "55분 앞뒤에는 썼는지 모르는 칸을 비운다")
+    valid, k.rwtime.clock_valid = k.rwtime.clock_valid, lambda: False
+    check(read()["temps"] == [], "시계가 안 맞으면 온도 순서를 지어내지 않는다")
+    k.rwtime.clock_valid = valid
+    read()
     check(d["chem"] == [0, 10, 10, 10], "화학 간섭 방지 시간")
 
     print("[저장]")
